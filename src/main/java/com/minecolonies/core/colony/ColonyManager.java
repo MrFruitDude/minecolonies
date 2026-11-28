@@ -550,7 +550,10 @@ public final class ColonyManager implements IColonyManager
             final IServerColonySaveData cap = getColonySaveData(world);
             if (cap != null)
             {
-                allColonies.addAll(cap.getColonies());
+                for (final IColony colony : cap.getColonySnapshot())
+                {
+                    allColonies.add(colony);
+                }
             }
         }
         return allColonies;
@@ -1129,9 +1132,15 @@ public final class ColonyManager implements IColonyManager
     @Override
     public void onWorldTick(final @NotNull LevelTickEvent.Pre event)
     {
-        if (!event.getLevel().isClientSide())
+        if (event.getLevel() instanceof final ServerLevel serverLevel)
         {
-            for (final IColony colony : getColonies(event.getLevel()))
+            final IServerColonySaveData cap = getColonySaveData(serverLevel);
+            if (cap == null)
+            {
+                Log.getLogger().warn(MISSING_WORLD_CAP_MESSAGE);
+                return;
+            }
+            for (final IColony colony : cap.getColonySnapshot())
             {
                 try
                 {

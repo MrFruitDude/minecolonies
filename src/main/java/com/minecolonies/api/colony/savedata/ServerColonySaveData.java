@@ -23,6 +23,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.util.datafix.DataFixTypes;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static com.minecolonies.api.util.constant.NbtTagConstants.TAG_COLONIES;
@@ -57,6 +58,14 @@ public class ServerColonySaveData extends SavedData implements IServerColonySave
      */
     @NotNull
     private final ColonyList<IColony> colonies = new ColonyList<>();
+
+    // Tick callbacks may change membership. Publish a new ordered roster only when membership changes.
+    private volatile List<IColony> colonySnapshot = List.of();
+
+    private void refreshColonySnapshot()
+    {
+        colonySnapshot = List.copyOf(colonies.getCopyAsList());
+    }
 
     /**
      * Is this the main overworld cap?
@@ -93,13 +102,16 @@ public class ServerColonySaveData extends SavedData implements IServerColonySave
     @Override
     public IColony createColony(@NotNull final ServerLevel w, @NotNull final String name, @NotNull final BlockPos pos)
     {
-        return colonies.create(w, name, pos);
+        final IColony colony = colonies.create(w, name, pos);
+        refreshColonySnapshot();
+        return colony;
     }
 
     @Override
     public void deleteColony(final int id)
     {
         colonies.remove(id);
+        refreshColonySnapshot();
     }
 
     @Override
@@ -111,13 +123,20 @@ public class ServerColonySaveData extends SavedData implements IServerColonySave
     @Override
     public List<IColony> getColonies()
     {
-        return colonies.getCopyAsList();
+        return new ArrayList<>(colonySnapshot);
+    }
+
+    @Override
+    public List<IColony> getColonySnapshot()
+    {
+        return colonySnapshot;
     }
 
     @Override
     public void addColony(final IColony colony)
     {
         colonies.add(colony);
+        refreshColonySnapshot();
     }
 
     @Override
@@ -193,6 +212,8 @@ public class ServerColonySaveData extends SavedData implements IServerColonySave
                 }
             }
         }
+
+        refreshColonySnapshot();
 
         if (compound.contains(TAG_COLONY_MANAGER))
         {

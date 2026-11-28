@@ -47,6 +47,12 @@ public interface IServerColonySaveData
      */
     List<IColony> getColonies();
 
+    /** Current roster in colony ID order. Callers must treat it as read-only. */
+    default List<IColony> getColonySnapshot()
+    {
+        return getColonies();
+    }
+
     /**
      * add a new colony to the capability.
      *
