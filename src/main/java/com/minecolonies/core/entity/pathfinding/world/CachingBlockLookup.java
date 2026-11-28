@@ -10,12 +10,16 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.material.FluidState;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
+
 /**
  * Small block lookup cache, to avoid repeated lookups
  */
 public class CachingBlockLookup implements BlockGetter
 {
     private final static int SIZE         = 5;
+    private final static int AREA         = SIZE * SIZE;
+    private final static int AXIS_MASK    = (1 << SIZE) - 1;
     private final static int MIDDLEOFFSET = SIZE / 2;
 
     /**
@@ -35,11 +39,11 @@ public class CachingBlockLookup implements BlockGetter
      */
     private final BlockPos.MutableBlockPos temp = new BlockPos.MutableBlockPos();
 
-    /**
-     * States array, exchange is just used for switching over blockstates from previous positions
-     */
-    private BlockState[] states   = new BlockState[SIZE * SIZE * SIZE];
-    private BlockState[] exchange = new BlockState[SIZE * SIZE * SIZE];
+    /** Each axis wraps inside the cache so overlapping blocks keep their slots as the center moves. */
+    private final BlockState[] states = new BlockState[AREA * SIZE];
+    private int offsetX;
+    private int offsetY;
+    private int offsetZ;
 
     private ChunkAccess chunk = null;
 
@@ -95,7 +99,7 @@ public class CachingBlockLookup implements BlockGetter
         }
         else
         {
-            final int index = xPos + yPos * SIZE + zPos * SIZE * SIZE;
+            final int index = wrap(xPos + offsetX) + wrap(yPos + offsetY) * SIZE + wrap(zPos + offsetZ) * AREA;
             BlockState state = states[index];
             if (state == null)
             {
@@ -129,48 +133,93 @@ public class CachingBlockLookup implements BlockGetter
         final int yDiff = (y + MIDDLEOFFSET) - centerY;
         final int zDiff = (z + MIDDLEOFFSET) - centerZ;
 
-        if (Math.abs(xDiff) >= SIZE || Math.abs(yDiff) >= SIZE || Math.abs(zDiff) >= SIZE)
+        if ((xDiff | yDiff | zDiff) == 0)
         {
-            for (int i = 0; i < states.length; i++)
-            {
-                states[i] = null;
-            }
+            return;
+        }
+        if (xDiff <= -SIZE || xDiff >= SIZE || yDiff <= -SIZE || yDiff >= SIZE || zDiff <= -SIZE || zDiff >= SIZE)
+        {
+            Arrays.fill(states, null);
+            offsetX = 0;
+            offsetY = 0;
+            offsetZ = 0;
         }
         else
         {
-            for (int i = 0; i < states.length; i++)
+            if (xDiff != 0 && (yDiff != 0 || zDiff != 0))
             {
-                final BlockState state = states[i];
-                if (state != null)
-                {
-                    states[i] = null;
-
-                    int zPos = i / (SIZE * SIZE);
-                    int yPos = (i - (zPos * SIZE * SIZE)) / SIZE;
-                    int xPos = (i - (zPos * SIZE * SIZE) - (yPos * SIZE));
-
-                    zPos += zDiff;
-                    yPos += yDiff;
-                    xPos += xDiff;
-
-                    if (xPos < 0 || xPos >= SIZE || yPos < 0 || yPos >= SIZE || zPos < 0 || zPos >= SIZE)
-                    {
-                        continue;
-                    }
-
-                    final int newIndex = xPos + yPos * SIZE + zPos * SIZE * SIZE;
-                    exchange[newIndex] = state;
-                }
+                discardOverlappingSlices(xDiff, yDiff, zDiff);
             }
-
-            final BlockState[] temp = states;
-            states = exchange;
-            exchange = temp;
+            else
+            {
+                discardSlices(offsetX, xDiff, 1);
+                discardSlices(offsetY, yDiff, SIZE);
+                discardSlices(offsetZ, zDiff, AREA);
+            }
+            offsetX = wrap(offsetX - xDiff);
+            offsetY = wrap(offsetY - yDiff);
+            offsetZ = wrap(offsetZ - zDiff);
         }
 
         centerX = x + MIDDLEOFFSET;
         centerY = y + MIDDLEOFFSET;
         centerZ = z + MIDDLEOFFSET;
+    }
+
+    private void discardSlices(final int offset, final int displacement, final int stride)
+    {
+        // Local coordinates count back from the center, so a positive move expires the high slices.
+        final int first = displacement < 0 ? 0 : SIZE - displacement;
+        final int end = displacement < 0 ? -displacement : SIZE;
+        for (int slice = first; slice < end; slice++)
+        {
+            for (int index = wrap(offset + slice) * stride; index < states.length; index += SIZE * stride)
+            {
+                Arrays.fill(states, index, index + stride, null);
+            }
+        }
+    }
+
+    /** Clear planes, then rows, then columns so an expired slot is written at most once. */
+    private void discardOverlappingSlices(final int xDiff, final int yDiff, final int zDiff)
+    {
+        discardSlices(offsetZ, zDiff, AREA);
+        final int retainedY = retainedSlots(offsetY, yDiff);
+        final int expiredX = AXIS_MASK ^ retainedSlots(offsetX, xDiff);
+        for (int planes = retainedSlots(offsetZ, zDiff); planes != 0; planes &= planes - 1)
+        {
+            final int plane = Integer.numberOfTrailingZeros(planes) * AREA;
+            for (int y = 0; y < SIZE; y++)
+            {
+                final int row = plane + y * SIZE;
+                if ((retainedY & (1 << y)) == 0)
+                {
+                    Arrays.fill(states, row, row + SIZE, null);
+                    continue;
+                }
+                for (int columns = expiredX; columns != 0; columns &= columns - 1)
+                {
+                    states[row + Integer.numberOfTrailingZeros(columns)] = null;
+                }
+            }
+        }
+    }
+
+    private static int retainedSlots(final int offset, final int displacement)
+    {
+        final int first = wrap(offset + Math.max(0, -displacement));
+        final int slots = ((1 << (SIZE - Math.abs(displacement))) - 1) << first;
+        return (slots | (slots >>> SIZE)) & AXIS_MASK;
+    }
+
+    /** Offsets and overlapping displacements can differ by at most one wrap. */
+    private static int wrap(final int coordinate)
+    {
+        if (coordinate < 0)
+        {
+            return coordinate + SIZE;
+        }
+        return coordinate >= SIZE ? coordinate - SIZE : coordinate;
     }
 
     @Override
