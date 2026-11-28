@@ -14,11 +14,11 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static com.minecolonies.api.util.constant.BuildingConstants.CONST_DEFAULT_MAX_BUILDING_LEVEL;
@@ -86,46 +86,61 @@ public final class GenericRecipeUtils
         // alternate-ingredient stack for the same recipe and we do want to only show in JEI the inputs
         // that explicitly pass the filter, not merely those that don't fail it.
         final boolean fallbackAccept = !isDomumRecipe(recipe);
-        final List<List<ItemStack>> newInputs = new ArrayList<>();
-        boolean modified = false;
-
-        for (final List<ItemStack> slot : recipe.getInputs())
-        {
-            final List<ItemStack> newSlot = filterList(slot, predicate, fallbackAccept);
-
-            if (newSlot.isEmpty() && !slot.isEmpty())
-            {
-                // don't reduce the slot to nothing; it's possible despite all excluded ingredients the overall
-                // recipe will still be allowed in the end due to another rule
-                newInputs.add(slot);
-                continue;
-            }
-            modified |= newSlot.size() != slot.size();
-
-            newInputs.add(newSlot);
-        }
-
-        if (!modified)
-        {
-            return recipe;
-        }
-
-        return GenericRecipe.builder(recipe).withInputs(newInputs).build();
+        final List<List<ItemStack>> newInputs = filterSlots(recipe.getInputs(), predicate, fallbackAccept);
+        return newInputs == null ? recipe : GenericRecipe.builder(recipe).withInputs(newInputs).build();
     }
 
-    private static <T> List<T> filterList(@NotNull final List<T> input,
-                                          @NotNull final OptionalPredicate<T> predicate,
-                                          final boolean fallbackAccept)
+    @Nullable
+    static <T> List<List<T>> filterSlots(final List<List<T>> inputs, final OptionalPredicate<T> predicate, final boolean fallbackAccept)
     {
-        final List<T> newList = new ArrayList<>();
-        for (T stack : input)
+        final List<List<T>> filtered = new ArrayList<>(inputs.size());
+        boolean modified = false;
+        for (final List<T> slot : inputs)
+        {
+            final List<T> retained = filterSlot(slot, predicate, fallbackAccept);
+            // Keep the full slot when every alternative was rejected. Another rule may still allow the recipe.
+            modified |= retained != null && !retained.isEmpty();
+            filtered.add(retained != null && retained.isEmpty() ? slot : retained);
+        }
+        if (!modified)
+        {
+            return null;
+        }
+        // Preserve independent mutable copies of accepted slots when building a replacement recipe.
+        int index = 0;
+        for (final List<T> slot : inputs)
+        {
+            if (filtered.get(index) == null)
+            {
+                filtered.set(index, new ArrayList<>(slot));
+            }
+            index++;
+        }
+        return filtered;
+    }
+
+    /** Null means the predicate accepted every item. Allocate a list only after the first rejection. */
+    @Nullable
+    private static <T> List<T> filterSlot(final List<T> input, final OptionalPredicate<T> predicate, final boolean fallbackAccept)
+    {
+        List<T> retained = null;
+        int prefix = 0;
+        for (final T stack : input)
         {
             if (predicate.test(stack).orElse(fallbackAccept))
             {
-                newList.add(stack);
+                if (retained != null)
+                {
+                    retained.add(stack);
+                }
             }
+            else if (retained == null)
+            {
+                retained = new ArrayList<>(input.subList(0, prefix));
+            }
+            prefix++;
         }
-        return newList;
+        return retained;
     }
 
     private static boolean isDomumRecipe(@NotNull final IGenericRecipe recipe)
