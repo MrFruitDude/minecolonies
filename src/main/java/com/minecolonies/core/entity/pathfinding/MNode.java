@@ -38,6 +38,9 @@ public class MNode implements Comparable<MNode>
      */
     private int counterAdded;
 
+    /** Slot in the owning path job's frontier, or -1 after removal. */
+    int frontierIndex = -1;
+
     /**
      * The cost of the node. A* g value.
      */

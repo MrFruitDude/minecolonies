@@ -100,7 +100,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
     /**
      * Queue of all open nodes.
      */
-    private Queue<MNode> nodesToVisit;
+    private PathFrontier nodesToVisit;
 
     /**
      * Queue of all the visited nodes.
@@ -219,7 +219,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
         this.actualWorld = world;
 
         this.maxNodes = Math.min(MAX_NODES, range * range);
-        nodesToVisit = new PriorityQueue<>(range * 2);
+        nodesToVisit = new PathFrontier(range * 2);
         this.start = start.immutable();
 
         cachedBlockLookup = new CachingBlockLookup(start, this.world);
@@ -249,7 +249,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
     {
         range = Math.max(10, range);
         this.maxNodes = Math.min(MAX_NODES, range * range);
-        nodesToVisit = new PriorityQueue<>(range * 2);
+        nodesToVisit = new PathFrontier(range * 2);
         this.start = start.immutable();
 
         world = chunkCache;
@@ -298,7 +298,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
         final int estimate = 300 + directDistance * 16 + corridorVolume * 2;
         this.maxNodes = Math.min(MAX_NODES, estimate);
 
-        nodesToVisit = new PriorityQueue<>(maxNodes / 4);
+        nodesToVisit = new PathFrontier(maxNodes / 4);
         this.start = start.immutable();
 
         cachedBlockLookup = new CachingBlockLookup(start, this.world);
@@ -589,8 +589,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
             if (!nodesToVisit.isEmpty())
             {
                 // Search only closest nodes to the goal
-                final Queue<MNode> original = nodesToVisit;
-                nodesToVisit = new PriorityQueue<>(nodesToVisit.size(), (a, b) -> {
+                nodesToVisit.orderBy((a, b) -> {
                     if ((a.getHeuristic()) < (b.getHeuristic()))
                     {
                         return -1;
@@ -604,7 +603,6 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
                         return a.getCounterAdded() - b.getCounterAdded();
                     }
                 });
-                nodesToVisit.addAll(original);
 
                 while (!nodesToVisit.isEmpty())
                 {
@@ -712,8 +710,9 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
                     return false;
                 }
 
-                for (final MNode cur : nodesToVisit)
+                for (int index = 0; index < nodesToVisit.size(); index++)
                 {
+                    final MNode cur = nodesToVisit.at(index);
                     if (cur.getHeuristic() >= startNode.getHeuristic() || cur.isVisited())
                     {
                         continue;
@@ -774,13 +773,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
             }
 
             // Fix up existing heuristic values
-            final List<MNode> nodes = new ArrayList<>(nodesToVisit);
-            nodesToVisit.clear();
-            for (final MNode recalc : nodes)
-            {
-                recalcHeuristic(recalc);
-                nodesToVisit.offer(recalc);
-            }
+            nodesToVisit.retune(this::recalcHeuristic);
 
             recalcHeuristic(startNode);
             recalcHeuristic(node);
