@@ -1633,17 +1633,36 @@ public final class LabourBoard
     {
     }
 
+    /** One ordered list per traversal. Refresh before the next goal if a callback rebinds item tags. */
+    private static final class StockpileCandidates
+    {
+        private List<Item> items;
+        private int tagsEpoch;
+
+        List<Item> items()
+        {
+            final int current = com.minecolonies.api.items.ModTags.tagsEpoch;
+            if (items == null || tagsEpoch != current)
+            {
+                items = LabourRules.candidateItems();
+                tagsEpoch = current;
+            }
+            return items;
+        }
+    }
+
     /**
      * @return the stock goals with their stock and state, for display; server thread.
      */
     public List<StockGoalView> stockGoalViews()
     {
         final List<StockGoalView> views = new ArrayList<>();
+        final StockpileCandidates candidates = new StockpileCandidates();
         for (final LabourDataListener.StockpileGoal goal : stockGoals())
         {
             int stock = 0;
             boolean covered = true;
-            for (final Item item : LabourRules.candidateItems())
+            for (final Item item : candidates.items())
             {
                 if (LabourDataListener.matches(goal.item(), item))
                 {
@@ -1671,11 +1690,12 @@ public final class LabourBoard
         {
             return null;
         }
+        final StockpileCandidates candidates = new StockpileCandidates();
         for (final LabourDataListener.StockpileGoal goal : stockGoals())
         {
             final List<Item> items = new ArrayList<>();
             int stock = 0;
-            for (final Item item : LabourRules.candidateItems())
+            for (final Item item : candidates.items())
             {
                 if (LabourDataListener.matches(goal.item(), item))
                 {

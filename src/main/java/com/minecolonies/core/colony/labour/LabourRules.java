@@ -15,7 +15,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The basic tier of the labourers: what they may make and gather, as data. The sets are tags (datapacks and modpacks change them):
@@ -186,12 +188,14 @@ public final class LabourRules
     public static List<Item> candidateItems()
     {
         final List<Item> items = new ArrayList<>();
+        final Set<Item> seen = new HashSet<>();
         for (final TagKey<Item> tag : List.of(CRAFT_RESULTS, SMELT_BASIC, SMELT_IRON, LOOSE, STRIP_RESULTS))
         {
             BuiltInRegistries.ITEM.getTagOrEmpty(tag).forEach(holder -> {
                 final Item value = holder.value();
-                if (value != Items.AIR && !items.contains(value) && !new ItemStack(value).is(NEVER))
+                if (value != Items.AIR && !seen.contains(value) && !new ItemStack(value).is(NEVER))
                 {
+                    seen.add(value);
                     items.add(value);
                 }
             });
