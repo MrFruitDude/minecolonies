@@ -105,7 +105,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
     /**
      * Queue of all the visited nodes.
      */
-    private final Int2ObjectOpenHashMap<MNode> nodes = new Int2ObjectOpenHashMap<>();
+    private Int2ObjectOpenHashMap<MNode> nodes = new Int2ObjectOpenHashMap<>();
 
     /**
      * Counts of nodes
@@ -159,6 +159,10 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
      * Current best node
      */
     private MNode bestNode = null;
+
+    // Keep completed-job diagnostics without keeping the search nodes and their parent chains.
+    private double finishedBestCost;
+    private double finishedStartHeuristic;
 
     /**
      * Visited level
@@ -334,6 +338,18 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
         }
         finally
         {
+            if (bestNode != null)
+            {
+                finishedBestCost = bestNode.getCost();
+            }
+            if (startNode != null)
+            {
+                finishedStartHeuristic = startNode.getHeuristic();
+            }
+            bestNode = null;
+            startNode = null;
+            nodes = null;
+            nodesToVisit = null;
             Pathfinding.Stats.searchDone(totalNodesVisited, !reachesDestination, queueWaitNanos);
             Pathfinding.Stats.searchFinished();
         }
@@ -2090,9 +2106,11 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
     @Override
     public String toString()
     {
+        final MNode best = bestNode;
+        final MNode first = startNode;
         return getClass().getSimpleName() + " start:" + start.toShortString() + " entity:" + entity + " maxNodes:" + maxNodes + " totalNodesVisited:" + totalNodesVisited
             + " bestNodeCost:"
-            + bestNode.getCost() + " heuristicCostEstimate:" + startNode.getHeuristic() + " h-rebalances:" + (
+            + (best == null ? finishedBestCost : best.getCost()) + " heuristicCostEstimate:" + (first == null ? finishedStartHeuristic : first.getHeuristic()) + " h-rebalances:" + (
             visitedLevel - 1) + " reaches:"
             + reachesDestination + (this instanceof IDestinationPathJob ? " dest:" + ((IDestinationPathJob) this).getDestination().toShortString() : "");
     }
