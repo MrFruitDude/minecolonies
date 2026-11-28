@@ -342,13 +342,29 @@ public class GenericRecipe implements IGenericRecipe
         if (holder == null) return null;
 
         final Recipe<?> recipe = holder.value();
-        final List<List<ItemStack>> inputs = compactInputs(RecipeUtils.getIngredients(recipe).stream()
+        final List<List<ItemStack>> inputs = expandIngredients(RecipeUtils.getIngredients(recipe));
+        return project(holder, world, inputs, RecipeUtils.getOutput(recipe, world));
+    }
+
+    /** Reuse vanilla input and output data already read to qualify the recipe for projection. */
+    static IGenericRecipe of(final RecipeHolder<?> holder, final Level world, final List<Ingredient> ingredients, final ItemStack output)
+    {
+        return project(holder, world, expandIngredients(ingredients), output);
+    }
+
+    private static List<List<ItemStack>> expandIngredients(final List<Ingredient> ingredients)
+    {
+        return compactInputs(ingredients.stream()
                 .map(ingredient -> Arrays.asList(ItemStackUtils.getIngredientStacks(ingredient)))
                 .toList());
+    }
 
+    private static IGenericRecipe project(final RecipeHolder<?> holder, final Level world, final List<List<ItemStack>> inputs, final ItemStack output)
+    {
+        final Recipe<?> recipe = holder.value();
         final Builder builder = builder()
                 .withRecipeId(holder.id().identifier())
-                .withOutput(RecipeUtils.getOutput(recipe, world))
+                .withOutput(output)
                 .withAdditionalOutputs(calculateSecondaryOutputs(recipe, world))
                 .withInputs(inputs);
 

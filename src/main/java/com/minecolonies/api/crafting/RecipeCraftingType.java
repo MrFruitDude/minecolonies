@@ -3,7 +3,7 @@ package com.minecolonies.api.crafting;
 import com.minecolonies.api.crafting.registry.CraftingType;
 import com.minecolonies.api.util.Log;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.Container;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.*;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
@@ -85,11 +85,19 @@ public class RecipeCraftingType<C extends RecipeInput, T extends Recipe<C>> exte
         // output can be projected into MineColonies' generic recipe format.
         // Special recipes and recipes without a placement contract remain
         // outside the generic projection.
-        if (recipe.isSpecial() || RecipeUtils.getIngredients(recipe).isEmpty()) return;
-        if (RecipeUtils.getOutput(recipe, world).isEmpty()) return;     // invalid or unsupported recipes
         try
         {
-            final IGenericRecipe genericRecipe = GenericRecipe.of(holder, world);
+            if (recipe.isSpecial()) return;
+            final List<Ingredient> ingredients = RecipeUtils.getIngredients(recipe);
+            if (ingredients.isEmpty()) return;
+            final ItemStack output = RecipeUtils.getOutput(recipe, world);
+            if (output.isEmpty()) return;
+
+            final Class<?> type = recipe.getClass();
+            final boolean vanilla = type == ShapedRecipe.class || type == ShapelessRecipe.class || type == SmeltingRecipe.class;
+            final IGenericRecipe genericRecipe = vanilla
+                    ? GenericRecipe.of(holder, world, ingredients, output)
+                    : GenericRecipe.of(holder, world);
             if (genericRecipe == null || genericRecipe.getInputs().isEmpty()) return;
             recipes.add(genericRecipe);
         }
