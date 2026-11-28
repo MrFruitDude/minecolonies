@@ -235,7 +235,7 @@ public final class IdleCitizenArbiter
         {
             return;
         }
-        for (final ICitizenData citizen : colony.getCitizenManager().getCitizens())
+        for (final ICitizenData citizen : colony.getCitizenManager().getCitizenSnapshot())
         {
             if (state.session(citizen.getId()) != null || state.onCooldown(citizen.getId(), now) || !isFree(colony, citizen))
             {

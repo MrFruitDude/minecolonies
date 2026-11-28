@@ -171,6 +171,8 @@ public final class MinecoloniesGameTests
                 + ", below2=" + level.getBlockState(spawnAnchor.below(2)));
             helper.assertTrue(EntityUtils.getSpawnPoint(level, spawnAnchor) != null,
               "spawn-point search failed at anchor " + spawnAnchor);
+            final List<ICitizenData> beforeSpawn = colony.getCitizenManager().getCitizenSnapshot();
+            final List<ICitizenData> expectedBeforeSpawn = List.copyOf(beforeSpawn);
             final ICitizenData citizen = colony.getCitizenManager().spawnOrCreateCivilian(
               null,
               level,
@@ -179,6 +181,13 @@ public final class MinecoloniesGameTests
             helper.assertTrue(citizen != null, "citizen creation returned null");
             helper.assertTrue(colony.getCitizenManager().getCitizens().contains(citizen),
               "created citizen was not registered with the colony");
+            final List<ICitizenData> afterSpawn = colony.getCitizenManager().getCitizenSnapshot();
+            final List<ICitizenData> detachedCitizens = colony.getCitizenManager().getCitizens();
+            helper.assertTrue(beforeSpawn.equals(expectedBeforeSpawn) && afterSpawn.equals(detachedCitizens),
+              "spawn changed an in-use roster or missed the new citizen in the current roster");
+            detachedCitizens.clear();
+            helper.assertTrue(afterSpawn.contains(citizen) && colony.getCitizenManager().getCitizens().contains(citizen),
+              "editing a detached citizen list changed the colony roster");
 
         // Place a second hut through the same block/entity path used by a
         // player, register it with the colony, and assign the live citizen to
@@ -243,6 +252,8 @@ public final class MinecoloniesGameTests
         helper.assertTrue(restored.getServerBuildingManager().hasTownHall(), "town hall was not preserved across reload");
         helper.assertTrue(restored.getCitizenManager().getCitizens().size() == colony.getCitizenManager().getCitizens().size(),
           "citizens were not preserved across reload");
+        helper.assertTrue(restored.getCitizenManager().getCitizenSnapshot().equals(restored.getCitizenManager().getCitizens()),
+          "reloaded citizen roster does not match the saved membership");
         helper.assertTrue(restored.getServerBuildingManager().getBuildings().size() == colony.getServerBuildingManager().getBuildings().size(),
           "buildings were not preserved across reload");
         helper.assertTrue(restored.getWorkManager().getWorkOrders().size() == colony.getWorkManager().getWorkOrders().size(),

@@ -775,7 +775,7 @@ public final class LabourBoard
     public int unemployed()
     {
         int n = 0;
-        for (final ICitizenData citizen : colony.getCitizenManager().getCitizens())
+        for (final ICitizenData citizen : colony.getCitizenManager().getCitizenSnapshot())
         {
             if (citizen.getJob() == null && !citizen.isChild())
             {
@@ -1395,7 +1395,7 @@ public final class LabourBoard
         {
             return true;
         }
-        for (final ICitizenData other : colony.getCitizenManager().getCitizens())
+        for (final ICitizenData other : colony.getCitizenManager().getCitizenSnapshot())
         {
             if (other.getId() != citizen.getId() && DirectedOrders.eligible(other) && directed.orderOf(other.getId()) == null
                   && DirectedOrders.carries(other, LabourRules.SHAFT_TOOL))

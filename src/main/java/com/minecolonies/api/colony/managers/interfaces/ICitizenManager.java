@@ -81,6 +81,15 @@ public interface ICitizenManager extends IEntityManager
     List<ICitizenData> getCitizens();
 
     /**
+     * @return the citizens in the same order as getCitizens(). Treat the roster as read-only.
+     * Membership is fixed for this traversal, including when a callback adds or removes a citizen.
+     */
+    default List<ICitizenData> getCitizenSnapshot()
+    {
+        return getCitizens();
+    }
+
+    /**
      * Get max citizens of the colony.
      *
      * @return the amount.

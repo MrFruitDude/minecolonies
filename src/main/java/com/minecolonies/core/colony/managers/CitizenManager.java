@@ -64,6 +64,7 @@ public class CitizenManager implements ICitizenManager
      */
     @NotNull
     private final Map<Integer, ICitizenData> citizens = new HashMap<>();
+    private volatile List<ICitizenData> citizenSnapshot = List.of();
 
     /**
      * Variables to determine if citizens have to be updated on the client side.
@@ -191,10 +192,12 @@ public class CitizenManager implements ICitizenManager
     {
         citizens.forEach((id, citizen) -> citizen.getEntity().ifPresent(e -> e.remove(Entity.RemovalReason.DISCARDED)));
         citizens.clear();
+        citizenSnapshot = List.of();
         //  Citizens before Buildings, because Buildings track the Citizens
         citizens.putAll(NBTUtils.streamCompound(compound.getListOrEmpty(TAG_CITIZENS))
                           .map(s -> deserializeCitizen(provider, s))
                           .collect(Collectors.toMap(ICitizenData::getId, Function.identity())));
+        citizenSnapshot = List.copyOf(citizens.values());
         startingCitizensDone = startingDoneOnLoad(compound.contains(TAG_STARTING_CITIZENS_DONE), compound.getBooleanOr(TAG_STARTING_CITIZENS_DONE, false));
 
         // Update child state after loading citizen data
@@ -444,6 +447,7 @@ public class CitizenManager implements ICitizenManager
         final CitizenData citizenData = new CitizenData(topCitizenId, colony);
         citizenData.initForNewCivilian();
         citizens.put(citizenData.getId(), citizenData);
+        citizenSnapshot = List.copyOf(citizens.values());
 
         return citizenData;
     }
@@ -470,6 +474,7 @@ public class CitizenManager implements ICitizenManager
         final ICitizenData citizenData = deserializeCitizen(world.registryAccess(), compoundNBT);
         citizenData.onResurrect();
         citizens.put(citizenData.getId(), citizenData);
+        citizenSnapshot = List.copyOf(citizens.values());
         spawnOrCreateCitizen(citizenData, world, spawnPos);
 
         IMinecoloniesAPI.getInstance().getEventBus().post(new CitizenAddedModEvent(citizenData, CitizenAddedModEvent.CitizenAddedSource.RESURRECTED));
@@ -489,6 +494,7 @@ public class CitizenManager implements ICitizenManager
 
         //Remove the Citizen
         citizens.remove(citizen.getId());
+        citizenSnapshot = List.copyOf(citizens.values());
 
         for (@NotNull final IBuilding building : colony.getServerBuildingManager().getBuildings().values())
         {
@@ -599,6 +605,13 @@ public class CitizenManager implements ICitizenManager
     }
 
     @Override
+    public List<ICitizenData> getCitizenSnapshot()
+    {
+        // A subclass may supply its own roster through getCitizens().
+        return getClass() == CitizenManager.class ? citizenSnapshot : getCitizens();
+    }
+
+    @Override
     public List<ICitizenData> getCitizens()
     {
         return new ArrayList<>(citizens.values());
@@ -674,7 +687,7 @@ public class CitizenManager implements ICitizenManager
     @Override
     public boolean tickCitizenData(final int tickRate)
     {
-        for (ICitizenData iCitizenData : this.getCitizens())
+        for (ICitizenData iCitizenData : this.getCitizenSnapshot())
         {
             iCitizenData.update(tickRate);
         }
@@ -692,7 +705,7 @@ public class CitizenManager implements ICitizenManager
         if (colony.getServerBuildingManager().hasTownHall() && (citizenRespawnTimer -= 500) < 0)
         {
             citizenRespawnTimer = 5 * 60 * TICKS_SECOND;
-            getCitizens().stream().filter(Objects::nonNull).forEach(ICitizenData::updateEntityIfNecessary);
+            getCitizenSnapshot().stream().filter(Objects::nonNull).forEach(ICitizenData::updateEntityIfNecessary);
         }
 
         if (!startingCitizensDone && getCurrentCitizenCount() >= MineColonies.getConfig().getServer().initialCitizenAmount.get())
@@ -710,7 +723,7 @@ public class CitizenManager implements ICitizenManager
             {
                 respawnInterval = 60 * TICKS_SECOND;
                 int femaleCount = 0;
-                for (ICitizenData citizens : getCitizens())
+                for (ICitizenData citizens : getCitizenSnapshot())
                 {
                     femaleCount += citizens.isFemale() ? 1 : 0;
                 }
@@ -750,7 +763,7 @@ public class CitizenManager implements ICitizenManager
     @Override
     public void updateCitizenMourn(final ICitizenData data, final boolean mourn)
     {
-        for (final ICitizenData citizen : getCitizens())
+        for (final ICitizenData citizen : getCitizenSnapshot())
         {
             if (mourn)
             {
@@ -770,7 +783,8 @@ public class CitizenManager implements ICitizenManager
     @Override
     public ICitizenData getRandomCitizen()
     {
-        return (ICitizenData) citizens.values().toArray()[random.nextInt(citizens.values().size())];
+        final List<ICitizenData> roster = citizenSnapshot;
+        return roster.get(random.nextInt(roster.size()));
     }
 
     @Override
@@ -833,7 +847,7 @@ public class CitizenManager implements ICitizenManager
     @Override
     public void onFlagChange()
     {
-        for (ICitizenData citizen : this.getCitizens())
+        for (ICitizenData citizen : this.getCitizenSnapshot())
         {
             if (citizen.getEntity().isPresent() && citizen.getJob() instanceof IJobWithColonyFlag flagUser)
             {

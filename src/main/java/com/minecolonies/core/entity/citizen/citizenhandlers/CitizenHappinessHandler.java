@@ -249,7 +249,7 @@ public class CitizenHappinessHandler implements ICitizenHappinessHandler
      */
     public static double getSocialModifier(final IColony colony)
     {
-        final List<ICitizenData> citizens = colony.getCitizenManager().getCitizens();
+        final List<ICitizenData> citizens = colony.getCitizenManager().getCitizenSnapshot();
         double unemployment = 0;
         double homelessness = 0;
         double sickPeople = 0;
@@ -308,7 +308,7 @@ public class CitizenHappinessHandler implements ICitizenHappinessHandler
     {
         int guards = 0;
         int others = 0;
-        for (final ICitizenData citizen : colony.getCitizenManager().getCitizens())
+        for (final ICitizenData citizen : colony.getCitizenManager().getCitizenSnapshot())
         {
             if (citizen.getJob() instanceof AbstractJobGuard)
             {
