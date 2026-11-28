@@ -63,21 +63,39 @@ public class ChunkCache implements LevelReader
         this.world = worldIn;
         this.chunkX = posFromIn.getX() >> 4;
         this.chunkZ = posFromIn.getZ() >> 4;
-        int i = posToIn.getX() >> 4;
-        int j = posToIn.getZ() >> 4;
-        this.chunkArray = new LevelChunk[i - this.chunkX + 1][j - this.chunkZ + 1];
+        final int width = (posToIn.getX() >> 4) - chunkX + 1;
+        final int depth = (posToIn.getZ() >> 4) - chunkZ + 1;
+        this.chunkArray = new LevelChunk[width][];
         this.empty = true;
 
-        for (int k = this.chunkX; k <= i; ++k)
+        if (worldIn.getChunkSource() instanceof ServerChunkCache source)
         {
-            for (int l = this.chunkZ; l <= j; ++l)
+            // Capture on the caller thread. Path workers only read the captured chunk references.
+            final var visible = source.chunkMap.visibleChunkMap;
+            if (visible.size() < (long) width * depth)
             {
-                if (WorldUtil.isEntityChunkLoaded(world, new ChunkPos(k, l)) && worldIn.getChunkSource() instanceof ServerChunkCache serverChunkCache)
+                for (final ChunkHolder holder : visible.values())
                 {
-                    final ChunkHolder holder = serverChunkCache.chunkMap.getVisibleChunkIfPresent(ChunkPos.pack(k, l));
-                    if (holder != null)
+                    final ChunkPos pos = holder.getPos();
+                    final int x = pos.x() - chunkX;
+                    final int z = pos.z() - chunkZ;
+                    if (x >= 0 && x < width && z >= 0 && z < depth)
                     {
-                        this.chunkArray[k - this.chunkX][l - this.chunkZ] = (LevelChunk) holder.getChunkIfPresent(ChunkStatus.FULL);
+                        capture(holder, x, z, depth);
+                    }
+                }
+            }
+            else
+            {
+                for (int x = 0; x < width; ++x)
+                {
+                    for (int z = 0; z < depth; ++z)
+                    {
+                        final ChunkHolder holder = visible.get(ChunkPos.pack(chunkX + x, chunkZ + z));
+                        if (holder != null)
+                        {
+                            capture(holder, x, z, depth);
+                        }
                     }
                 }
             }
@@ -86,6 +104,22 @@ public class ChunkCache implements LevelReader
 
         minBuildHeight = worldIn.getMinY();
         maxBuildHeight = worldIn.getMaxY();
+    }
+
+    private void capture(final ChunkHolder holder, final int x, final int z, final int depth)
+    {
+        if (WorldUtil.isEntityChunkLoaded(world, holder.getPos()))
+        {
+            final LevelChunk chunk = (LevelChunk) holder.getChunkIfPresent(ChunkStatus.FULL);
+            if (chunk != null)
+            {
+                if (chunkArray[x] == null)
+                {
+                    chunkArray[x] = new LevelChunk[depth];
+                }
+                chunkArray[x][z] = chunk;
+            }
+        }
     }
 
     /**
@@ -110,11 +144,8 @@ public class ChunkCache implements LevelReader
     {
         int i = (pos.getX() >> 4) - this.chunkX;
         int j = (pos.getZ() >> 4) - this.chunkZ;
-        if (!withinBounds(i, j))
-        {
-            return null;
-        }
-        return this.chunkArray[i][j].getBlockEntity(pos, createType);
+        final LevelChunk chunk = capturedChunk(i, j);
+        return chunk == null ? null : chunk.getBlockEntity(pos, createType);
     }
 
     @Override
@@ -138,14 +169,10 @@ public class ChunkCache implements LevelReader
             int i = (pos.getX() >> 4) - this.chunkX;
             int j = (pos.getZ() >> 4) - this.chunkZ;
 
-            if (i >= 0 && i < this.chunkArray.length && j >= 0 && j < this.chunkArray[i].length)
+            final LevelChunk chunk = capturedChunk(i, j);
+            if (chunk != null)
             {
-                LevelChunk chunk = this.chunkArray[i][j];
-
-                if (chunk != null)
-                {
-                    return chunk.getBlockState(pos);
-                }
+                return chunk.getBlockState(pos);
             }
         }
 
@@ -161,14 +188,10 @@ public class ChunkCache implements LevelReader
             int i = (pos.getX() >> 4) - this.chunkX;
             int j = (pos.getZ() >> 4) - this.chunkZ;
 
-            if (i >= 0 && i < this.chunkArray.length && j >= 0 && j < this.chunkArray[i].length)
+            final LevelChunk chunk = capturedChunk(i, j);
+            if (chunk != null)
             {
-                LevelChunk chunk = this.chunkArray[i][j];
-
-                if (chunk != null)
-                {
-                    return chunk.getFluidState(pos);
-                }
+                return chunk.getFluidState(pos);
             }
         }
 
@@ -199,11 +222,7 @@ public class ChunkCache implements LevelReader
         int i = x - this.chunkX;
         int j = z - this.chunkZ;
 
-        if (i >= 0 && i < this.chunkArray.length && j >= 0 && j < this.chunkArray[i].length)
-        {
-            return this.chunkArray[i][j];
-        }
-        return null;
+        return capturedChunk(i, j);
     }
 
     @Override
@@ -296,9 +315,15 @@ public class ChunkCache implements LevelReader
         return dimType;
     }
 
-    private boolean withinBounds(int x, int z)
+    @Nullable
+    private LevelChunk capturedChunk(final int x, final int z)
     {
-        return x >= 0 && x < chunkArray.length && z >= 0 && z < chunkArray[x].length && chunkArray[x][z] != null;
+        if (x < 0 || x >= chunkArray.length)
+        {
+            return null;
+        }
+        final LevelChunk[] row = chunkArray[x];
+        return row != null && z >= 0 && z < row.length ? row[z] : null;
     }
 
 
