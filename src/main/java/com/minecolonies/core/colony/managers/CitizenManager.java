@@ -695,14 +695,14 @@ public class CitizenManager implements ICitizenManager
             getCitizens().stream().filter(Objects::nonNull).forEach(ICitizenData::updateEntityIfNecessary);
         }
 
-        if (!startingCitizensDone && getCitizens().size() >= MineColonies.getConfig().getServer().initialCitizenAmount.get())
+        if (!startingCitizensDone && getCurrentCitizenCount() >= MineColonies.getConfig().getServer().initialCitizenAmount.get())
         {
             startingCitizensDone = true;
             colony.markDirty();
         }
 
         //  Spawn initial Citizens (the starting count once, then deaths are refilled up to the free floor)
-        if (colony.getSettings().getSetting(BuildingTownHall.MOVE_IN).getValue() && colony.getServerBuildingManager().hasTownHall() && getCitizens().size() < getFreeCitizenTarget())
+        if (colony.getSettings().getSetting(BuildingTownHall.MOVE_IN).getValue() && colony.getServerBuildingManager().hasTownHall() && getCurrentCitizenCount() < getFreeCitizenTarget())
         {
             respawnInterval -= 500 + (SECONDS_A_MINUTE * colony.getServerBuildingManager().getTownHall().getBuildingLevel());
 
@@ -715,7 +715,7 @@ public class CitizenManager implements ICitizenManager
                     femaleCount += citizens.isFemale() ? 1 : 0;
                 }
 
-                final boolean firstCitizen = getCitizens().size() == 0;
+                final boolean firstCitizen = getCurrentCitizenCount() == 0;
                 final ICitizenData newCitizen = createAndRegisterCivilianData();
                 if (firstCitizen)
                 {
@@ -723,13 +723,13 @@ public class CitizenManager implements ICitizenManager
                 }
 
                 // For first citizen, give a random chance of male or female.
-                if (getCitizens().size() == 1)
+                if (getCurrentCitizenCount() == 1)
                 {
                     newCitizen.setGenderAndGenerateName(random.nextBoolean());
                 }
                 // Otherwise, set the new colonist's gender to whatever gender is less common.
                 // Use double division to avoid getting two male colonists in a row for the first set.
-                else if (femaleCount < (getCitizens().size() - 1) / 2.0)
+                else if (femaleCount < (getCurrentCitizenCount() - 1) / 2.0)
                 {
                     newCitizen.setGenderAndGenerateName(true);
                 }

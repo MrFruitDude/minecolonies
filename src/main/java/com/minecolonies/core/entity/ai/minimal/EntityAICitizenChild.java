@@ -290,7 +290,7 @@ public class EntityAICitizenChild implements IStateAI
                   .getColonyOrRegister()
                   .getEventDescriptionManager()
                   .addEventDescription(new CitizenGrownUpEvent(child.blockPosition(), child.getCitizenData().getName()));
-                if (child.getCitizenColonyHandler().getColonyOrRegister().getCitizenManager().getCitizens().size() <= GROW_UP_NOTIFY_LIMIT)
+                if (child.getCitizenColonyHandler().getColonyOrRegister().getCitizenManager().getCurrentCitizenCount() <= GROW_UP_NOTIFY_LIMIT)
                 {
                     MessageUtils.format(MESSAGE_INFO_COLONY_CHILD_GREW_UP, child.getName().getString()).sendTo(child.getCitizenColonyHandler().getColonyOrRegister()).forAllPlayers();
                 }

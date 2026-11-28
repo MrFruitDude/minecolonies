@@ -249,13 +249,13 @@ public class CitizenHappinessHandler implements ICitizenHappinessHandler
      */
     public static double getSocialModifier(final IColony colony)
     {
-        final double total = colony.getCitizenManager().getCitizens().size();
+        final List<ICitizenData> citizens = colony.getCitizenManager().getCitizens();
         double unemployment = 0;
         double homelessness = 0;
         double sickPeople = 0;
         double hungryPeople = 0;
 
-        for (final ICitizenData citizen : colony.getCitizenManager().getCitizens())
+        for (final ICitizenData citizen : citizens)
         {
             if (!citizen.isChild() && citizen.getJob() == null)
             {
@@ -278,7 +278,7 @@ public class CitizenHappinessHandler implements ICitizenHappinessHandler
             }
         }
 
-        return socialFactor(total, unemployment + homelessness + sickPeople + hungryPeople);
+        return socialFactor(citizens.size(), unemployment + homelessness + sickPeople + hungryPeople);
     }
 
     /**

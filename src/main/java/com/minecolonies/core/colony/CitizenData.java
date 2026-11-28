@@ -568,7 +568,7 @@ public class CitizenData implements ICitizenData
 
         int levelCap = (int) colony.getOverallHappiness() * 2;
         // the free citizens (the starting ones, then the free floor) are skilled at least to 5
-        if (colony.getCitizenManager().getCitizens().size() < com.minecolonies.core.colony.managers.CitizenManager.freeCitizenTarget(colony))
+        if (colony.getCitizenManager().getCurrentCitizenCount() < com.minecolonies.core.colony.managers.CitizenManager.freeCitizenTarget(colony))
         {
             levelCap = Math.max(5, levelCap);
         }

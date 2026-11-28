@@ -212,7 +212,7 @@ public class ServerColonySaveData extends SavedData implements IServerColonySave
                         "ID: {} name: {} citizens: {} buildings: {}",
                         colony.getID(),
                         colony.getName(),
-                        colony.getCitizenManager().getCitizens().size(),
+                        colony.getCitizenManager().getCurrentCitizenCount(),
                         colony.getCommonBuildingManager().getBuildings().size());
                 }
                 Log.getLogger().warn("Check and remove all except one of the duplicated colonies above!");
