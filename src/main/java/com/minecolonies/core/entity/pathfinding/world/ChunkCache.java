@@ -65,6 +65,11 @@ public class ChunkCache implements LevelReader
         this.chunkZ = posFromIn.getZ() >> 4;
         final int width = (posToIn.getX() >> 4) - chunkX + 1;
         final int depth = (posToIn.getZ() >> 4) - chunkZ + 1;
+        // Rows are allocated on first use, so validate their dimension up front.
+        if (depth < 0)
+        {
+            throw new NegativeArraySizeException(Integer.toString(depth));
+        }
         this.chunkArray = new LevelChunk[width][];
         this.empty = true;
 
