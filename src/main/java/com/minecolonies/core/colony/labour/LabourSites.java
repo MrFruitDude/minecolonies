@@ -235,8 +235,17 @@ public final class LabourSites
         final int minCz = (center.getZ() - radius) >> 4;
         final int maxCz = (center.getZ() + radius) >> 4;
         final long radiusSq = (long) radius * radius;
+        // Inclusive Z extent of the disk for each distance from its center along X.
+        final int[] zExtent = new int[radius + 1];
+        for (int dx = 0; dx <= radius; dx++)
+        {
+            zExtent[dx] = (int) Math.sqrt(radiusSq - (long) dx * dx);
+        }
         for (int cx = minCx; cx <= maxCx; cx++)
         {
+            final int baseX = cx << 4;
+            final int minX = Math.max(0, center.getX() - radius - baseX);
+            final int maxX = Math.min(15, center.getX() + radius - baseX);
             for (int cz = minCz; cz <= maxCz; cz++)
             {
                 final LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
@@ -244,6 +253,8 @@ public final class LabourSites
                 {
                     continue;
                 }
+                final int baseZ = cz << 4;
+                final int centerLocalZ = center.getZ() - baseZ;
                 final LevelChunkSection[] sections = chunk.getSections();
                 for (int i = 0; i < sections.length; i++)
                 {
@@ -253,21 +264,22 @@ public final class LabourSites
                         continue;
                     }
                     final int baseY = chunk.getSectionYFromSectionIndex(i) << 4;
-                    for (int x = 0; x < 16; x++)
+                    for (int x = minX; x <= maxX; x++)
                     {
+                        final int extent = zExtent[Math.abs(baseX + x - center.getX())];
+                        final int minZ = Math.max(0, centerLocalZ - extent);
+                        final int maxZ = Math.min(15, centerLocalZ + extent);
+                        if (minZ > maxZ)
+                        {
+                            continue;
+                        }
                         for (int y = 0; y < 16; y++)
                         {
-                            for (int z = 0; z < 16; z++)
+                            for (int z = minZ; z <= maxZ; z++)
                             {
                                 if (test.test(section.getBlockState(x, y, z)))
                                 {
-                                    final BlockPos pos = new BlockPos((cx << 4) + x, baseY + y, (cz << 4) + z);
-                                    final long dx = pos.getX() - center.getX();
-                                    final long dz = pos.getZ() - center.getZ();
-                                    if (dx * dx + dz * dz <= radiusSq)
-                                    {
-                                        out.accept(pos);
-                                    }
+                                    out.accept(new BlockPos(baseX + x, baseY + y, baseZ + z));
                                 }
                             }
                         }
