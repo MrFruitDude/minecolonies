@@ -94,7 +94,7 @@ public final class LabourSites
      */
     public static final int MAX_TREES = 256;
 
-    private List<BoundingBox> boxes   = List.of();
+    private ProtectionBoxes   boxes   = ProtectionBoxes.EMPTY;
     private long              boxesAt = Long.MIN_VALUE / 2;
     /** The boxes of the finished decorations (their controllers) in reach, cached like the buildings' boxes. */
     private List<BoundingBox> decorations   = List.of();
@@ -289,7 +289,7 @@ public final class LabourSites
         }
     }
 
-    private List<BoundingBox> buildingBoxes()
+    private ProtectionBoxes buildingBoxes()
     {
         final long now = now();
         if (now - boxesAt < CACHE_TICKS && now >= boxesAt)
@@ -303,9 +303,9 @@ public final class LabourSites
         }
         list.addAll(orderBoxes());
         list.addAll(decorationBoxes());
-        boxes = list;
+        boxes = new ProtectionBoxes(list);
         boxesAt = now;
-        return list;
+        return boxes;
     }
 
     /**
@@ -453,14 +453,7 @@ public final class LabourSites
      */
     public boolean protectedBlock(final BlockPos pos)
     {
-        for (final BoundingBox box : buildingBoxes())
-        {
-            if (box.isInside(pos))
-            {
-                return true;
-            }
-        }
-        return LabourExclusions.excluded(colony, pos) || placed(pos);
+        return buildingBoxes().contains(pos) || LabourExclusions.excluded(colony, pos) || placed(pos);
     }
 
     /**
@@ -520,14 +513,7 @@ public final class LabourSites
      */
     public boolean nearProtected(final int minX, final int minZ, final int maxX, final int maxZ, final int margin)
     {
-        for (final BoundingBox box : buildingBoxes())
-        {
-            if (box.minX() - margin <= maxX && minX <= box.maxX() + margin && box.minZ() - margin <= maxZ && minZ <= box.maxZ() + margin)
-            {
-                return true;
-            }
-        }
-        return false;
+        return buildingBoxes().near(minX, minZ, maxX, maxZ, margin);
     }
 
     static boolean loadedNow(final ServerLevel level, final BlockPos pos)
