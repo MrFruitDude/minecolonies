@@ -34,6 +34,7 @@ import com.minecolonies.core.colony.requestsystem.locations.EntityLocation;
 import com.minecolonies.core.commands.EntryPoint;
 import com.minecolonies.core.entity.citizen.EntityCitizen;
 import com.minecolonies.core.entity.mobs.EntityMercenary;
+import com.minecolonies.core.entity.pathfinding.RecentTargetCache;
 import com.minecolonies.core.items.ItemBannerRallyGuards;
 import com.minecolonies.core.network.messages.client.OpenSuggestionWindowMessage;
 import com.minecolonies.core.util.ChunkDataHelper;
@@ -653,6 +654,10 @@ public class EventHandler
     @SubscribeEvent(priority = HIGHEST)
     public static void onWorldLoad(@NotNull final LevelEvent.Load event)
     {
+        if (event.getLevel() instanceof final ServerLevel level)
+        {
+            RecentTargetCache.onLevelLoad(level);
+        }
         if (event.getLevel() instanceof Level)
         {
             IColonyManager.getInstance().onWorldLoad((Level) event.getLevel());
@@ -684,6 +689,10 @@ public class EventHandler
     @SubscribeEvent
     public static void onWorldUnload(@NotNull final LevelEvent.Unload event)
     {
+        if (event.getLevel() instanceof final ServerLevel level)
+        {
+            RecentTargetCache.onLevelUnload(level);
+        }
         if (!event.getLevel().isClientSide() && event.getLevel() instanceof Level)
         {
             IColonyManager.getInstance().onWorldUnload((Level) event.getLevel());

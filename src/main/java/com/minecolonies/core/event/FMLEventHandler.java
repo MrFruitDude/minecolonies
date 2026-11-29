@@ -4,7 +4,9 @@ import com.minecolonies.api.colony.IColonyManager;
 import com.minecolonies.core.datalistener.*;
 import com.minecolonies.core.entity.ai.AiCounters;
 import com.minecolonies.core.entity.pathfinding.Pathfinding;
+import com.minecolonies.core.entity.pathfinding.RecentTargetCache;
 import com.minecolonies.core.util.BackUpHelper;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -80,6 +82,10 @@ public class FMLEventHandler
     @SubscribeEvent
     public static void onWorldTick(final LevelTickEvent.Pre event)
     {
+        if (event.getLevel() instanceof final ServerLevel level)
+        {
+            RecentTargetCache.onLevelTick(level);
+        }
         IColonyManager.getInstance().onWorldTick(event);
     }
 

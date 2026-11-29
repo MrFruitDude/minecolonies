@@ -58,6 +58,69 @@ public class PathfindingLifecycleTest
     }
 
     @Test
+    public void pathTargetExpiresOnItsOwnLevelsFourThousandthSimulationTick()
+    {
+        final var worlds = new RecentTargetCache.Worlds<String>();
+        worlds.load("overworld");
+        worlds.load("nether");
+        final var cache = worlds.get("overworld");
+        final var other = worlds.get("nether");
+        cache.add(BlockPos.ZERO, 50);
+        other.add(BlockPos.ZERO, 7);
+
+        for (int tick = 0; tick < 3999; tick++)
+        {
+            worlds.tick("overworld", true);
+        }
+        for (int tick = 0; tick < 4000; tick++)
+        {
+            worlds.tick("overworld", false);
+        }
+        cache.discardExpired();
+        assertEquals(50.0, cache.getExtraCost(BlockPos.ZERO), 0.0);
+        worlds.tick("overworld", true);
+        assertEquals(0.0, cache.getExtraCost(BlockPos.ZERO), 0.0);
+        assertEquals(7.0, other.getExtraCost(BlockPos.ZERO), 0.0);
+    }
+
+    @Test
+    public void oldWorkersCannotWriteIntoTheReloadedLevel() throws Exception
+    {
+        final var worlds = new RecentTargetCache.Worlds<String>();
+        worlds.load("overworld");
+        final var old = worlds.get("overworld");
+        final var release = new CountDownLatch(1);
+        final var lateWrite = new FutureTask<>(() -> {
+            assertTrue(release.await(5, TimeUnit.SECONDS));
+            old.add(BlockPos.ZERO, 50);
+            return old.getExtraCost(BlockPos.ZERO);
+        });
+        Thread.ofPlatform().start(lateWrite);
+        try
+        {
+            worlds.unload("overworld");
+            final var detached = worlds.get("overworld");
+            detached.add(BlockPos.ZERO, 7);
+            worlds.load("overworld");
+            final var fresh = worlds.get("overworld");
+            assertNotSame(old, fresh);
+            assertNotSame(detached, fresh);
+            release.countDown();
+            assertEquals(50.0, lateWrite.get(5, TimeUnit.SECONDS), 0.0);
+            assertEquals(0.0, fresh.getExtraCost(BlockPos.ZERO), 0.0);
+
+            fresh.add(BlockPos.ZERO, 3);
+            worlds.clear();
+            worlds.load("overworld");
+            assertEquals(0.0, worlds.get("overworld").getExtraCost(BlockPos.ZERO), 0.0);
+        }
+        finally
+        {
+            release.countDown();
+        }
+    }
+
+    @Test
     public void worldStopInterruptsActiveJobsAndCancelsQueuedJobs() throws Exception
     {
         final var oldPool = Pathfinding.getExecutor();

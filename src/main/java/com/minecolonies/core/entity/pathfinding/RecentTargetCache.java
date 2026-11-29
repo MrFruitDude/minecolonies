@@ -17,15 +17,71 @@ public final class RecentTargetCache
 {
     private static final long EXPIRE_NANOS = TimeUnit.SECONDS.toNanos(200);
     private static final long CLEANUP_NANOS = TimeUnit.SECONDS.toNanos(10);
-    private static final Map<Level, RecentTargetCache> LEVELS = new WeakHashMap<>();
+    private static final long NORMAL_TICK_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+    private static final Worlds<Level> LEVELS = new Worlds<>();
+
+    /** Only a loaded server level can publish a simulation clock. Workers hold a cache, never its level. */
+    static final class Worlds<L>
+    {
+        private final Map<L, RecentTargetCache> loaded = new WeakHashMap<>();
+        private final Map<L, RecentTargetCache> fallback = new WeakHashMap<>();
+
+        synchronized void load(final L level)
+        {
+            if (!loaded.containsKey(level))
+            {
+                loaded.put(level, null); // Allocate a cache only when this level first needs a path.
+                fallback.remove(level);
+            }
+        }
+
+        synchronized RecentTargetCache get(final L level)
+        {
+            if (loaded.containsKey(level))
+            {
+                return loaded.computeIfAbsent(level, ignored -> new RecentTargetCache());
+            }
+            // Unregistered levels retain the old real-time expiry. Late workers cannot reopen a simulation clock.
+            return fallback.computeIfAbsent(level, ignored -> new RecentTargetCache(System::nanoTime));
+        }
+
+        synchronized void tick(final L level, final boolean runsNormally)
+        {
+            final RecentTargetCache cache = loaded.get(level);
+            if (cache != null && runsNormally)
+            {
+                cache.simulationNanos += NORMAL_TICK_NANOS;
+            }
+        }
+
+        synchronized void unload(final L level)
+        {
+            loaded.remove(level);
+            fallback.remove(level);
+        }
+
+        synchronized void clear()
+        {
+            loaded.clear();
+            fallback.clear();
+        }
+    }
 
     private record TargetInfo(long expiresAt, double extraCost)
     {
     }
 
     private final Map<BlockPos, TargetInfo> targets = new ConcurrentHashMap<>();
+    // Single server-thread writer. Pathfinding workers read through clock without touching Level.
+    private volatile long simulationNanos;
     private final LongSupplier clock;
     private final AtomicLong nextCleanup;
+
+    private RecentTargetCache()
+    {
+        clock = () -> simulationNanos;
+        nextCleanup = new AtomicLong(CLEANUP_NANOS);
+    }
 
     RecentTargetCache(final LongSupplier clock)
     {
@@ -34,12 +90,27 @@ public final class RecentTargetCache
     }
 
     /** Look up the cache once per search. Its values do not retain the level. */
-    public static synchronized RecentTargetCache forLevel(final Level level)
+    public static RecentTargetCache forLevel(final Level level)
     {
-        return LEVELS.computeIfAbsent(level, ignored -> new RecentTargetCache(System::nanoTime));
+        return LEVELS.get(level);
     }
 
-    static synchronized void clear()
+    public static void onLevelLoad(final Level level)
+    {
+        LEVELS.load(level);
+    }
+
+    public static void onLevelTick(final Level level)
+    {
+        LEVELS.tick(level, level.tickRateManager().runsNormally());
+    }
+
+    public static void onLevelUnload(final Level level)
+    {
+        LEVELS.unload(level);
+    }
+
+    static void clear()
     {
         LEVELS.clear();
     }
