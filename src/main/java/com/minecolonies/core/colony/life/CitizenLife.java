@@ -519,12 +519,13 @@ public final class CitizenLife
 
         // rain: one line per rain spell, said a little after the citizen first stands in it (spread over a crowd, a line the neighbours are not saying),
         // never over a chat or a line he is saying or about to say; a steady citizen keeps his pace and says a calm word
-        if (!citizen.level().isRaining())
+        final boolean raining = citizen.level().isRaining();
+        if (!raining)
         {
             rainLineSaid = false;
             rainLineAt = -1;
         }
-        final boolean wet = !asleep && wetWithoutHat();
+        final boolean wet = raining && !asleep && wetWithoutHat();
         if (wet && !rainLineSaid)
         {
             if (rainLineAt < 0)
