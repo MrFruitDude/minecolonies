@@ -1,37 +1,48 @@
 package com.minecolonies.core.entity.pathfinding;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
 
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /**
  * Small target cache class, which tracks used target positions for some time to have citizens spread out more naturally when a target was recently used.
  */
-public class RecentTargetCache
+public final class RecentTargetCache
 {
-    /**
-     * Max amount removed per cleanup call
-     */
-    private static final int  REMOVALS    = 64;
-    /**
-     * Path targets expire after 200 seconds
-     */
-    private static final long EXPIRE_TIME = 1000 * 200;
+    private static final long EXPIRE_NANOS = TimeUnit.SECONDS.toNanos(200);
+    private static final long CLEANUP_NANOS = TimeUnit.SECONDS.toNanos(10);
+    private static final Map<Level, RecentTargetCache> LEVELS = new WeakHashMap<>();
 
-    /**
-     * Storage for position, expire time and cost
-     */
-    private static class TargetInfo
+    private record TargetInfo(long expiresAt, double extraCost)
     {
-        BlockPos pos;
-        long     expiresAt;
-        double   extraCost;
     }
 
-    private static final Map<BlockPos, TargetInfo>         cache    = new ConcurrentHashMap<>();
-    private static final ConcurrentLinkedQueue<TargetInfo> expiries = new ConcurrentLinkedQueue<>();
+    private final Map<BlockPos, TargetInfo> targets = new ConcurrentHashMap<>();
+    private final LongSupplier clock;
+    private final AtomicLong nextCleanup;
+
+    RecentTargetCache(final LongSupplier clock)
+    {
+        this.clock = clock;
+        this.nextCleanup = new AtomicLong(clock.getAsLong() + CLEANUP_NANOS);
+    }
+
+    /** Look up the cache once per search. Its values do not retain the level. */
+    public static synchronized RecentTargetCache forLevel(final Level level)
+    {
+        return LEVELS.computeIfAbsent(level, ignored -> new RecentTargetCache(System::nanoTime));
+    }
+
+    static synchronized void clear()
+    {
+        LEVELS.clear();
+    }
 
     /**
      * Adds a position that got used as path target
@@ -39,15 +50,9 @@ public class RecentTargetCache
      * @param pos
      * @param extraCost extra cost assigned to further paths resulting in this pos
      */
-    public static void add(BlockPos pos, double extraCost)
+    public void add(final BlockPos pos, final double extraCost)
     {
-        TargetInfo targetWithTIme = new TargetInfo();
-        targetWithTIme.expiresAt = System.currentTimeMillis() + EXPIRE_TIME;
-        targetWithTIme.extraCost = extraCost;
-        targetWithTIme.pos = pos;
-
-        cache.put(pos, targetWithTIme);
-        expiries.add(targetWithTIme);
+        targets.compute(pos.immutable(), (key, previous) -> new TargetInfo(clock.getAsLong() + EXPIRE_NANOS, extraCost));
     }
 
     /**
@@ -56,38 +61,36 @@ public class RecentTargetCache
      * @param pos
      * @return
      */
-    public static double getExtraCost(BlockPos pos)
+    public double getExtraCost(final BlockPos pos)
     {
-        cleanup();
-        TargetInfo targetInfo = cache.get(pos);
-        if (targetInfo == null)
+        while (true)
         {
-            return 0.0;
+            final TargetInfo target = targets.get(pos);
+            if (target == null)
+            {
+                return 0.0;
+            }
+            if (clock.getAsLong() - target.expiresAt() < 0)
+            {
+                return target.extraCost();
+            }
+            if (targets.remove(pos, target))
+            {
+                return 0.0;
+            }
         }
-        return targetInfo.extraCost;
     }
 
     /**
-     * Cleans up older entries
+     * Once per interval, a search sweeps expired targets its own nodes may never visit.
      */
-    private static void cleanup()
+    public void discardExpired()
     {
-        final long nowMillis = System.currentTimeMillis();
-        for (int i = 0; i < REMOVALS; i++)
+        final long now = clock.getAsLong();
+        final long due = nextCleanup.get();
+        if (now - due >= 0 && nextCleanup.compareAndSet(due, now + CLEANUP_NANOS))
         {
-            TargetInfo targetInfo = expiries.peek();
-            if (targetInfo == null || targetInfo.expiresAt > nowMillis)
-            {
-                break;
-            }
-
-            TargetInfo polled = expiries.poll();
-            if (polled == null)
-            {
-                break;
-            }
-
-            cache.remove(polled.pos, polled);
+            targets.entrySet().removeIf(entry -> now - entry.getValue().expiresAt() >= 0);
         }
     }
 }

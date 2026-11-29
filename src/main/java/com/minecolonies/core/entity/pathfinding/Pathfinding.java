@@ -29,11 +29,7 @@ import java.util.function.Function;
  */
 public final class Pathfinding
 {
-    /**
-     * The shared job queue: colonies take turns (see {@link FairPathQueue}); one colony may hold half of it at most.
-     */
-    private static final FairPathQueue jobQueue = new FairPathQueue(10000, 5000);
-    private static       ThreadPoolExecutor           executor;
+    private static volatile ThreadPoolExecutor executor;
 
     /**
      * Job counters: what was submitted, rejected and how many searches ran at once; nodes searched, failed searches and
@@ -277,12 +273,13 @@ public final class Pathfinding
      *
      * @return the threadpool executor.
      */
-    public static ThreadPoolExecutor getExecutor()
+    public static synchronized ThreadPoolExecutor getExecutor()
     {
         final int threads = configuredWorkers();
         if (executor == null)
         {
-            executor = createExecutor(threads, jobQueue);
+            // One colony may hold at most half of the queue.
+            executor = createExecutor(threads, new FairPathQueue(10000, 5000));
         }
         else if (executor.getMaximumPoolSize() != threads)
         {
@@ -374,16 +371,31 @@ public final class Pathfinding
      */
     public static void removeQueued(final Runnable task)
     {
-        jobQueue.remove(task);
+        final ThreadPoolExecutor current = executor;
+        if (current != null)
+        {
+            current.remove(task);
+        }
     }
 
     /**
-     * Stops all running threads in this thread pool
+     * Interrupts old-world searches and completes queued futures before the pool can be used again.
      */
-    public static void shutdown()
+    public static synchronized void shutdown()
     {
-        jobQueue.clear();
+        if (executor != null)
+        {
+            for (final Runnable task : executor.shutdownNow())
+            {
+                if (task instanceof Future<?> future)
+                {
+                    future.cancel(false);
+                }
+            }
+            executor = null;
+        }
         ColonyUnreachableCache.clear();
+        RecentTargetCache.clear();
     }
 
     private Pathfinding()

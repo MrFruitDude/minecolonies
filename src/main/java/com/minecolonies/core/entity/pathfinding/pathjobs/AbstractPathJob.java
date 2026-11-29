@@ -70,6 +70,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
      * The original world, do not use offthread
      */
     private final Level actualWorld;
+    private RecentTargetCache recentTargets;
 
     /**
      * The entity this job belongs to, can be none
@@ -350,6 +351,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
             startNode = null;
             nodes = null;
             nodesToVisit = null;
+            recentTargets = null;
             Pathfinding.Stats.searchDone(totalNodesVisited, !reachesDestination, queueWaitNanos);
             Pathfinding.Stats.searchFinished();
         }
@@ -465,6 +467,8 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
     @Nullable
     protected Path search()
     {
+        recentTargets = RecentTargetCache.forLevel(actualWorld);
+        recentTargets.discardExpired();
         bestNode = getAndSetupStartNode();
         double bestNodeEndScore = getEndNodeScore(bestNode);
         // Node count since we found a better end node than the current one
@@ -640,7 +644,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
             }
         }
 
-        RecentTargetCache.add(new BlockPos(bestNode.x, bestNode.y, bestNode.z), 50);
+        recentTargets.add(new BlockPos(bestNode.x, bestNode.y, bestNode.z), 50);
         return finalizePath(bestNode);
     }
 
@@ -1121,7 +1125,7 @@ public abstract class AbstractPathJob implements Callable<Path>, IPathJob
     private double getEndNodeScoreWithExtraCost(MNode n)
     {
         tempWorldPos.set(n.x, n.y, n.z);
-        return getEndNodeScore(n) + RecentTargetCache.getExtraCost(tempWorldPos);
+        return getEndNodeScore(n) + recentTargets.getExtraCost(tempWorldPos);
     }
 
     /**
