@@ -5,6 +5,8 @@ import com.ldtteam.structurize.storage.StructurePacks;
 import com.minecolonies.api.advancements.AdvancementTriggers;
 import com.minecolonies.api.colony.ICitizenData;
 import com.minecolonies.api.colony.IColony;
+import com.minecolonies.api.colony.IColonyManager;
+import com.minecolonies.api.colony.claim.IChunkClaimData;
 import com.minecolonies.api.colony.buildings.IBuilding;
 import com.minecolonies.api.colony.workorders.IBuilderWorkOrder;
 import com.minecolonies.api.colony.workorders.IServerWorkOrder;
@@ -400,10 +402,13 @@ public class WorkManager implements IWorkManager
     @Override
     public void addWorkOrder(@NotNull final IServerWorkOrder order, final boolean readingFromNbt)
     {
-        dirty = true;
-
         if (!(order instanceof WorkOrderMiner))
         {
+            if (!readingFromNbt && !isWorkOrderWithinColony(order))
+            {
+                MessageUtils.format(OUT_OF_COLONY, order.getDisplayName(), order.getLocation().getX(), order.getLocation().getZ()).sendTo(colony).forAllPlayers();
+                return;
+            }
             for (final IServerWorkOrder or : workOrders.values())
             {
                 if (or.getLocation().equals(order.getLocation()) && or.getStructurePath().equals(order.getStructurePath()) && or.getStructurePack().equals(order.getStructurePack()))
@@ -413,13 +418,9 @@ public class WorkManager implements IWorkManager
                     break;
                 }
             }
-            if (!readingFromNbt && !isWorkOrderWithinColony(order))
-            {
-                MessageUtils.format(OUT_OF_COLONY, order.getDisplayName(), order.getLocation().getX(), order.getLocation().getZ()).sendTo(colony).forAllPlayers();
-                return;
-            }
         }
 
+        dirty = true;
         if (order.getID() == 0)
         {
             topWorkOrderId++;
@@ -453,9 +454,12 @@ public class WorkManager implements IWorkManager
     @Override
     public boolean addWorkOrderQuietly(@NotNull final IServerWorkOrder order)
     {
-        dirty = true;
         if (!(order instanceof WorkOrderMiner))
         {
+            if (!isWorkOrderWithinColony(order))
+            {
+                return false;
+            }
             for (final IServerWorkOrder or : workOrders.values())
             {
                 if (or.getLocation().equals(order.getLocation()) && or.getStructurePath().equals(order.getStructurePath()) && or.getStructurePack().equals(order.getStructurePack()))
@@ -464,11 +468,8 @@ public class WorkManager implements IWorkManager
                     break;
                 }
             }
-            if (!isWorkOrderWithinColony(order))
-            {
-                return false;
-            }
         }
+        dirty = true;
         if (order.getID() == 0)
         {
             topWorkOrderId++;
@@ -489,38 +490,25 @@ public class WorkManager implements IWorkManager
     private boolean isWorkOrderWithinColony(final IWorkOrder order)
     {
         final Level world = colony.getWorld();
-        final Blueprint blueprint = StructurePacks.getBlueprint(order.getStructurePack(), order.getStructurePath());
-        final Tuple<BlockPos, BlockPos> corners
-          = ColonyUtils.calculateCorners(order.getLocation(),
-          world,
-          blueprint,
-          order.getRotationMirror());
-
-        Set<ChunkPos> chunks = new HashSet<>();
-        final int minX = Math.min(corners.getA().getX(), corners.getB().getX()) + 1;
-        final int maxX = Math.max(corners.getA().getX(), corners.getB().getX());
-
-        final int minZ = Math.min(corners.getA().getZ(), corners.getB().getZ()) + 1;
-        final int maxZ = Math.max(corners.getA().getZ(), corners.getB().getZ());
-
-        for (int x = minX; x < maxX; x += 16)
+        if (world == null)
         {
-            for (int z = minZ; z < maxZ; z += 16)
-            {
-                final int chunkX = x >> 4;
-                final int chunkZ = z >> 4;
-                final ChunkPos pos = new ChunkPos(chunkX, chunkZ);
-                if (!chunks.contains(pos))
-                {
-                    chunks.add(pos);
-                    if (ColonyUtils.getOwningColony(world.getChunk(pos.x(), pos.z())) != colony.getID())
-                    {
-                        return false;
-                    }
-                }
-            }
+            return false;
         }
-        return true;
+
+        final Blueprint blueprint = StructurePacks.getBlueprint(order.getStructurePack(), order.getStructurePath());
+        final Tuple<BlockPos, BlockPos> corners = ColonyUtils.calculateCorners(order.getLocation(), world, blueprint, order.getRotationMirror());
+        final IColonyManager manager = IColonyManager.getInstance();
+        final var dimension = world.dimension();
+        final int colonyId = colony.getID();
+        return allFootprintChunksOwned(corners.getA(), corners.getB(), chunk -> {
+            final IChunkClaimData claim = manager.getClaimData(dimension, chunk);
+            return claim != null && claim.getOwningColony() == colonyId;
+        });
+    }
+
+    static boolean allFootprintChunksOwned(final BlockPos firstCorner, final BlockPos lastCorner, final Predicate<ChunkPos> owned)
+    {
+        return ChunkPos.rangeClosed(ChunkPos.containing(firstCorner), ChunkPos.containing(lastCorner)).allMatch(owned);
     }
 
     /**
