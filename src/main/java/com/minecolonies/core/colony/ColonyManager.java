@@ -399,6 +399,7 @@ public final class ColonyManager implements IColonyManager
             ownerIndex.remove(colony.getDimension(), id, formerOwner);
             dropSelection(formerOwner, colony.getDimension(), id);
             markOwnerDirty(formerOwner);
+            colony.releaseChunkTickets();
             cap.deleteColony(id);
             BackUpHelper.markColonyDeleted(colony.getID(), colony.getDimension());
             colony.getImportantMessageEntityPlayers()

@@ -46,6 +46,10 @@ import com.minecolonies.core.quests.QuestManager;
 import com.minecolonies.core.util.BackUpHelper;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -54,7 +58,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.*;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
@@ -123,6 +126,9 @@ public class Colony implements IColony
      * List of loaded chunks for the colony.
      */
     public Set<Long> ticketedChunks = new HashSet<>();
+
+    /** Tickets first acquired for force-active buildings. Ordinary tickets retain their load timer. */
+    private final LongSet forceActiveBuildingTickets = new LongOpenHashSet(0);
 
     private boolean ticketedChunksDirty = true;
 
@@ -497,6 +503,11 @@ public class Colony implements IColony
         {
             return INACTIVE;
         }
+        if ((forceLoadTimer > 0 || !ticketedChunks.isEmpty()) && !getConfig().getServer().forceLoadColony.get())
+        {
+            pendingToUnloadChunks.addAll(ticketedChunks);
+            releaseChunkTickets();
+        }
         packageManager.updateAwayTime();
 
         final boolean driverWantsActive = driverWantsActive();
@@ -654,6 +665,7 @@ public class Colony implements IColony
                 if (getPermissions().getRank(sub).isColonyManager())
                 {
                     this.forceLoadTimer = getConfig().getServer().loadtime.get() * 20 * 60;
+                    removeObsoleteForceActiveTickets(LongSets.EMPTY_SET);
                     pendingChunks.addAll(pendingToUnloadChunks);
                     for (final long pending : pendingChunks)
                     {
@@ -679,19 +691,8 @@ public class Colony implements IColony
                 }
                 if (this.forceLoadTimer <= 0)
                 {
-                    for (final long chunkPos : this.ticketedChunks)
-                    {
-                        final int chunkX = ChunkPos.getX(chunkPos);
-                        final int chunkZ = ChunkPos.getZ(chunkPos);
-                        if (world instanceof ServerLevel)
-                        {
-                            final ChunkPos pos = new ChunkPos(chunkX, chunkZ);
-                            ((ServerChunkCache) world.getChunkSource()).removeTicketWithRadius(KEEP_LOADED_TYPE, pos, 2);
-                            pendingToUnloadChunks.add(chunkPos);
-                        }
-                    }
-                    ticketedChunks.clear();
-                    ticketedChunksDirty = true;
+                    pendingToUnloadChunks.addAll(ticketedChunks);
+                    releaseChunkTickets();
                 }
             }
         }
@@ -2200,10 +2201,12 @@ public class Colony implements IColony
     private void keepBuildingChunksLoaded()
     {
         this.forceLoadTimer = getConfig().getServer().loadtime.get() * 20 * 60;
-        final Set<ChunkPos> wanted = new LinkedHashSet<>();
-        if (buildingManager.getTownHall() != null)
+        final LongSet wanted = new LongLinkedOpenHashSet(MAX_FORCE_ACTIVE_CHUNKS);
+        final IBuilding townHall = buildingManager.getTownHall();
+        if (townHall != null)
         {
-            wanted.add(ChunkPos.containing(buildingManager.getTownHall().getPosition()));
+            final BlockPos pos = townHall.getPosition();
+            wanted.add(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
         }
         for (final BlockPos buildingPos : buildingManager.getBuildings().keySet())
         {
@@ -2211,18 +2214,80 @@ public class Colony implements IColony
             {
                 break;
             }
-            wanted.add(ChunkPos.containing(buildingPos));
+            wanted.add(ChunkPos.pack(buildingPos.getX() >> 4, buildingPos.getZ() >> 4));
         }
 
-        for (final ChunkPos chunkPos : wanted)
+        removeObsoleteForceActiveTickets(wanted);
+        for (final var chunks = wanted.iterator(); chunks.hasNext(); )
         {
-            final long packed = chunkPos.pack();
+            final long packed = chunks.nextLong();
             pendingToUnloadChunks.remove(packed);
             if (ticketedChunks.add(packed))
             {
                 ticketedChunksDirty = true;
-                world.getChunkSource().addTicketWithRadius(KEEP_LOADED_TYPE, chunkPos, 2);
+                forceActiveBuildingTickets.add(packed);
+                world.getChunkSource().addTicketWithRadius(KEEP_LOADED_TYPE, ChunkPos.unpack(packed), 2);
             }
+        }
+    }
+
+    private void removeObsoleteForceActiveTickets(final LongSet wanted)
+    {
+        Set<Long> obsolete = null;
+        for (final var it = forceActiveBuildingTickets.iterator(); it.hasNext(); )
+        {
+            final long packed = it.nextLong();
+            if (wanted.contains(packed))
+            {
+                continue;
+            }
+            final LevelChunk chunk = world.getChunkSource().getChunkNow(ChunkPos.getX(packed), ChunkPos.getZ(packed));
+            if (chunk != null && buildingManager.keepChunkColonyLoaded(chunk))
+            {
+                // Recheck the claim next time while this hold still originated from force-active.
+                continue;
+            }
+            it.remove();
+            ticketedChunks.remove(packed);
+            ticketedChunksDirty = true;
+            if (obsolete == null)
+            {
+                obsolete = new HashSet<>();
+            }
+            obsolete.add(packed);
+        }
+
+        if (obsolete != null)
+        {
+            removeUnsharedTickets(obsolete);
+        }
+    }
+
+    /** Releases this colony's interest in all held chunks, leaving other colonies' holds intact. */
+    void releaseChunkTickets()
+    {
+        forceLoadTimer = 0;
+        if (!ticketedChunks.isEmpty())
+        {
+            removeUnsharedTickets(new HashSet<>(ticketedChunks));
+            forceActiveBuildingTickets.clear();
+            ticketedChunks.clear();
+            ticketedChunksDirty = true;
+        }
+    }
+
+    private void removeUnsharedTickets(final Set<Long> released)
+    {
+        for (final IColony other : IColonyManager.getInstance().getColonies(world))
+        {
+            if (other != this)
+            {
+                released.removeAll(other.getTicketedChunks());
+            }
+        }
+        for (final long packed : released)
+        {
+            world.getChunkSource().removeTicketWithRadius(KEEP_LOADED_TYPE, ChunkPos.unpack(packed), 2);
         }
     }
 
