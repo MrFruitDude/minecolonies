@@ -122,6 +122,10 @@ public final class MinecoloniesGameTestRegistrar implements Consumer<RegisterGam
             {
                 registerLabour(event);
             }
+            if (only.contains("chair_expiry"))
+            {
+                registerChairExpiry(event);
+            }
             if (only.contains("agency"))
             {
                 // round 3 agency: one rain rule, workers who help out, workers who get their own basic tool
@@ -797,10 +801,7 @@ public final class MinecoloniesGameTestRegistrar implements Consumer<RegisterGam
           Identifier.fromNamespaceAndPath(Constants.MOD_ID, "domum_new_materials"),
           info -> new MinecoloniesGameTestInstance(info, MinecoloniesGameTests::domumNewMaterials),
           data);
-        event.registerTest(
-          Identifier.fromNamespaceAndPath(Constants.MOD_ID, "chair_expiry_rider_tick"),
-          info -> new MinecoloniesGameTestInstance(info, MinecoloniesGameTests::chairExpiryRiderTick),
-          data);
+        registerChairExpiry(event);
         event.registerTest(
           Identifier.fromNamespaceAndPath(Constants.MOD_ID, "wool_concrete_stairs_fit"),
           info -> new MinecoloniesGameTestInstance(info, MinecoloniesGameTests::woolConcreteStairsFit),
@@ -1817,6 +1818,15 @@ public final class MinecoloniesGameTestRegistrar implements Consumer<RegisterGam
         {
             return 1;
         }
+    }
+
+    private static void registerChairExpiry(final RegisterGameTestsEvent event)
+    {
+        final String name = "chair_expiry_rider_tick";
+        event.registerTest(
+          Identifier.fromNamespaceAndPath(Constants.MOD_ID, name),
+          info -> new MinecoloniesGameTestInstance(info, MinecoloniesGameTests::chairExpiryRiderTick),
+          isolatedColonyData(event, name));
     }
 
     /**
