@@ -24,6 +24,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 
+import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.List;
 
@@ -36,6 +37,8 @@ public class SittingEntity extends Entity
      * The lifetime in ticks of the entity, auto-dismounts after.
      */
     int maxLifeTime = 100;
+    private boolean expiryPending;
+    private static final Map<ServerLevel, List<WeakReference<SittingEntity>>> expiringSeats = Collections.synchronizedMap(new WeakHashMap<>());
     private BlockPos sittingpos = BlockPos.ZERO;
 
     @Override
@@ -106,21 +109,40 @@ public class SittingEntity extends Entity
     @Override
     public void tick()
     {
-        if (this.level().isClientSide())
+        if (!(level() instanceof final ServerLevel level))
         {
             return;
         }
 
-        if (!this.isVehicle() || maxLifeTime-- < 0)
+        if (!isVehicle())
         {
-            // Upsizes entity again
+            discard();
+        }
+        else if (maxLifeTime-- < 0)
+        {
+            // Vanilla reads the seat's passengers after tick() returns. Keep them mounted
+            // through entity traversal so each receives its normal passenger tick.
+            expiryPending = true;
+            expiringSeats.computeIfAbsent(level, key -> new ArrayList<>()).add(new WeakReference<>(this));
+        }
+    }
 
-            if (getPassengers().size() > 0)
+    public static void finishExpiringSeats(final ServerLevel level)
+    {
+        final var seats = expiringSeats.remove(level);
+        if (seats == null)
+        {
+            return;
+        }
+        for (final var reference : seats)
+        {
+            final SittingEntity seat = reference.get();
+            if (seat != null && seat.level() == level && seat.expiryPending && !seat.isRemoved())
             {
-                this.ejectPassengers();
+                seat.expiryPending = false;
+                seat.ejectPassengers();
+                seat.discard();
             }
-
-            this.remove(Entity.RemovalReason.DISCARDED);
         }
     }
 
@@ -172,6 +194,7 @@ public class SittingEntity extends Entity
     public void setMaxLifeTime(final int maxLifeTime)
     {
         this.maxLifeTime = maxLifeTime;
+        expiryPending = false;
     }
 
     /**

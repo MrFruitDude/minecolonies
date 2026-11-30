@@ -7355,6 +7355,39 @@ public final class MinecoloniesGameTests
         helper.succeed();
     }
 
+    /** Exercise the native root/passenger traversal with each insertion order. */
+    public static void chairExpiryRiderTick(final GameTestHelper helper)
+    {
+        final var chicken = net.minecraft.world.entity.EntityTypes.CHICKEN;
+        final var chair = com.minecolonies.api.entity.ModEntities.SITTINGENTITY;
+        final var firstPos = new BlockPos(1, 2, 1);
+        final var secondPos = new BlockPos(3, 2, 1);
+        final var firstRider = helper.spawnWithNoFreeWill(chicken, firstPos);
+        final var laterChair = (com.minecolonies.core.entity.other.SittingEntity) helper.spawn(chair, firstPos);
+        final var firstChair = (com.minecolonies.core.entity.other.SittingEntity) helper.spawn(chair, secondPos);
+        final var laterRider = helper.spawnWithNoFreeWill(chicken, secondPos);
+        helper.assertTrue(firstRider.startRiding(laterChair) && laterRider.startRiding(firstChair), "both riders must mount");
+
+        helper.runAfterDelay(2, () -> {
+            helper.assertTrue(firstRider.getVehicle() == laterChair && laterRider.getVehicle() == firstChair, "both seats must still be occupied");
+            final int firstTicks = firstRider.tickCount;
+            final int laterTicks = laterRider.tickCount;
+            firstChair.setMaxLifeTime(-1);
+            laterChair.setMaxLifeTime(-1);
+            helper.runAfterDelay(1, () -> {
+                helper.assertTrue(firstRider.tickCount == firstTicks + 1, "rider inserted first missed or doubled the expiry tick");
+                helper.assertTrue(laterRider.tickCount == laterTicks + 1, "chair inserted first missed or doubled the expiry tick");
+            });
+            helper.runAfterDelay(2, () -> {
+                helper.assertTrue(firstChair.isRemoved() && laterChair.isRemoved(), "both expired seats must be discarded");
+                helper.assertTrue(!firstRider.isPassenger() && !laterRider.isPassenger(), "both riders must dismount");
+                helper.assertTrue(firstRider.tickCount == firstTicks + 2, "rider inserted first missed or doubled a tick");
+                helper.assertTrue(laterRider.tickCount == laterTicks + 2, "chair inserted first missed or doubled a tick");
+                helper.succeed();
+            });
+        });
+    }
+
     /**
      * Phase C3 row 11 (V63/V64): wool stairs and slabs (26.2) and concrete stairs and slabs (26.1). Citizens sit on any
      * stair, so a wool stair is a seat. Wool carpets and concrete are path blocks (citizens prefer them and builders treat
