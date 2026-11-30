@@ -202,10 +202,14 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
     @Override
     public void onAssignedRequestBeingCancelled(@NotNull final IRequestManager manager, @NotNull final IRequest<? extends IRetryable> request)
     {
-        if (assignedRequests.containsKey(request.getId()))
+        releaseRequest(request.getId());
+    }
+
+    private void releaseRequest(final IToken<?> token)
+    {
+        delays.remove(token);
+        if (assignedRequests.remove(token) != null)
         {
-            delays.remove(request.getId());
-            assignedRequests.remove(request.getId());
             touch();
         }
     }
@@ -231,8 +235,9 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
         // Preserve the delay map's remove/reinsert order for requests that expire together.
         for (final IToken<?> token : assignedRequests.keySet())
         {
-            final int remaining = delays.remove(token);
-            delays.put(token, remaining - 1);
+            final Integer remaining = delays.remove(token);
+            // An older save may contain an assignment whose delay was cleared during cancellation.
+            delays.put(token, remaining == null ? 0 : remaining - 1);
         }
 
         Set<IToken<?>> due = null;
@@ -276,7 +281,13 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
 
     private boolean retry(final IToken<?> token)
     {
-        final int attempts = assignedRequests.get(token);
+        final Integer attempts = assignedRequests.get(token);
+        if (attempts == null)
+        {
+            // Another reassignment may have cancelled this request since the due set was collected.
+            delays.remove(token);
+            return true;
+        }
         final Set<IToken<?>> blacklist = RsFlags.smartRetry() || attempts < getMaximalTries() ? ImmutableSet.of() : ImmutableSet.of(id);
 
         final IToken<?> previous = current;
@@ -289,9 +300,7 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
         }
         catch (final Exception ex)
         {
-            assignedRequests.remove(token);
-            delays.remove(token);
-            touch();
+            releaseRequest(token);
             return false;
         }
         finally
@@ -300,22 +309,21 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
             currentAttempt = previousAttempt;
         }
 
+        if (!getId().equals(resultingResolver))
+        {
+            releaseRequest(token);
+            return resultingResolver != null;
+        }
+
         final int attempt = attempts + 1;
         assignedRequests.put(token, attempt);
         touch();
-
-        if (resultingResolver != null && !resultingResolver.equals(getId()))
-        {
-            assignedRequests.remove(token);
-            delays.remove(token);
-            touch();
-        }
-        else if (resultingResolver != null && RsFlags.smartRetry())
+        if (RsFlags.smartRetry())
         {
             // Events can still wake the request before its next fallback retry.
             delays.put(token, backoff(attempt));
         }
-        return resultingResolver != null;
+        return true;
     }
 
     @Override
@@ -413,8 +421,7 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
                       final IToken<?> newResolverToken = manager.reassignRequest(request.getId(), RsFlags.smartRetry() ? ImmutableList.of() : ImmutableList.of(getId()));
                       if (newResolverToken != null && !newResolverToken.equals(getId()))
                       {
-                          assignedRequests.remove(request.getId());
-                          touch();
+                          releaseRequest(request.getId());
                       }
                   }
                   else
@@ -434,8 +441,7 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
                               IToken<?> newResolverToken = manager.reassignRequest(req.getId(), ImmutableList.of(getId()));
                               if (!getId().equals(newResolverToken))
                               {
-                                  assignedRequests.remove(request.getId());
-                                  touch();
+                                  releaseRequest(request.getId());
                                   break;
                               }
                           }

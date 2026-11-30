@@ -81,6 +81,70 @@ public class StandardRetryingRequestResolverTest
         assertTrue("both requests left the retrying resolver", resolver.getAssignedRequests().isEmpty());
     }
 
+    @Test
+    public void cancelledRequestWithNoNewResolverDoesNotReturnToTheQueue()
+    {
+        final IToken<?> token = RsTestSupport.token();
+        final StandardRetryingRequestResolver resolver = resolver(token);
+        final List<IToken<?>> retried = new ArrayList<>();
+        final List<String> logs = new ArrayList<>();
+        resolver.updateManager(RsTestSupport.manager(logs, Map.of(), (reassigned, blacklist) ->
+        {
+            retried.add(reassigned);
+            resolver.onAssignedRequestBeingCancelled(null, request(reassigned));
+            return null;
+        }));
+
+        resolver.tick();
+        resolver.tick();
+
+        assertEquals(List.of(token), retried);
+        assertTrue(resolver.getAssignedRequests().isEmpty());
+        assertTrue(resolver.getDelays().isEmpty());
+        assertTrue(logs.contains("Failed to reassign a retryable request: " + token));
+    }
+
+    @Test
+    public void retrySkipsAnotherDueRequestCancelledByTheReassignment()
+    {
+        final IToken<?> first = RsTestSupport.token();
+        final IToken<?> second = RsTestSupport.token();
+        final IToken<?> otherResolver = RsTestSupport.token();
+        final StandardRetryingRequestResolver resolver = resolver(first, second);
+        final List<IToken<?>> retried = new ArrayList<>();
+        resolver.updateManager(RsTestSupport.manager(new ArrayList<>(), Map.of(), (reassigned, blacklist) ->
+        {
+            retried.add(reassigned);
+            resolver.onAssignedRequestBeingCancelled(null, request(reassigned.equals(first) ? second : first));
+            return otherResolver;
+        }));
+
+        resolver.tick();
+
+        assertEquals(1, retried.size());
+        assertTrue(resolver.getAssignedRequests().isEmpty());
+        assertTrue(resolver.getDelays().isEmpty());
+    }
+
+    @Test
+    public void savedAssignmentWithMissingDelayRetriesOnTheNextTick()
+    {
+        final IToken<?> token = RsTestSupport.token();
+        final StandardRetryingRequestResolver resolver = resolver();
+        resolver.updateData(Map.of(token, 1), Map.of());
+        final List<IToken<?>> retried = new ArrayList<>();
+        resolver.updateManager(RsTestSupport.manager(new ArrayList<>(), Map.of(), (reassigned, blacklist) ->
+        {
+            retried.add(reassigned);
+            return RsTestSupport.token();
+        }));
+
+        resolver.tick();
+
+        assertEquals(List.of(token), retried);
+        assertTrue(resolver.getAssignedRequests().isEmpty());
+    }
+
     /**
      * A parent that is reassigned back onto this very resolver has not moved: equal tokens must compare equal even
      * when the manager hands back a different token instance.
