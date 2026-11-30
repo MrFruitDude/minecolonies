@@ -21,6 +21,8 @@ import java.util.function.Predicate;
  */
 public class RecipeCraftingType<C extends RecipeInput, T extends Recipe<C>> extends CraftingType
 {
+    private static final SingleRecipeInput EMPTY_SMELTING_INPUT = new SingleRecipeInput(ItemStack.EMPTY);
+
     /**
      * Minecraft 26.2 moved grid sizing from {@link Recipe} to concrete recipes.
      * Shapeless and custom recipes remain usable in either grid.
@@ -111,14 +113,27 @@ public class RecipeCraftingType<C extends RecipeInput, T extends Recipe<C>> exte
         try
         {
             if (recipe.isSpecial()) return;
-            final List<Ingredient> ingredients = RecipeUtils.getIngredients(recipe);
-            if (ingredients.isEmpty()) return;
-            final ItemStack output = RecipeUtils.getOutput(recipe, world);
-            if (output.isEmpty()) return;
-
             final Class<?> type = recipe.getClass();
             final boolean vanilla = type == ShapedRecipe.class || type == ShapelessRecipe.class || type == SmeltingRecipe.class;
-            if (vanilla && acceptsOutput != null && !acceptsOutput.test(output)) return;
+            final ItemStack screenedOutput;
+            if (vanilla && acceptsOutput != null)
+            {
+                // These exact recipes build their display and assembled output from the same fixed
+                // template. Read the output before expanding anything used only by accepted recipes.
+                screenedOutput = type == SmeltingRecipe.class
+                    ? ((SmeltingRecipe) recipe).assemble(EMPTY_SMELTING_INPUT)
+                    : ((CraftingRecipe) recipe).assemble(CraftingInput.EMPTY);
+                if (screenedOutput.isEmpty() || !acceptsOutput.test(screenedOutput)) return;
+            }
+            else
+            {
+                screenedOutput = null;
+            }
+            final List<Ingredient> ingredients = RecipeUtils.getIngredients(recipe);
+            if (ingredients.isEmpty()) return;
+            final ItemStack output = screenedOutput == null ? RecipeUtils.getOutput(recipe, world) : screenedOutput;
+            if (output.isEmpty()) return;
+
             final IGenericRecipe genericRecipe = vanilla
                     ? GenericRecipe.of(holder, world, ingredients, output)
                     : GenericRecipe.of(holder, world);
