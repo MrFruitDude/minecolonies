@@ -2,19 +2,25 @@ package com.minecolonies.core.colony.requestsystem.resolvers;
 
 import com.minecolonies.api.colony.requestsystem.manager.IRequestManager;
 import com.minecolonies.api.colony.requestsystem.request.IRequest;
+import com.minecolonies.api.colony.requestsystem.requestable.IRetryable;
 import com.minecolonies.api.colony.requestsystem.token.IToken;
 import com.minecolonies.api.colony.requestsystem.token.StandardToken;
+import com.minecolonies.core.colony.requestsystem.RsFlags;
 import com.minecolonies.core.colony.requestsystem.requests.RsTestSupport;
 import com.minecolonies.core.colony.requestsystem.requests.RsTestSupport.Payload;
 import com.minecolonies.core.colony.requestsystem.requests.RsTestSupport.TestRequest;
 import org.junit.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -215,5 +221,91 @@ public class StandardRetryingRequestResolverTest
         resolver.tick();
         assertTrue("the request left", resolver.getAssignedRequests().isEmpty());
         assertTrue("a request that left is visible to a client", resolver.viewVersion() > mid);
+    }
+
+    @Test
+    public void keepsAttemptDuringCancellationAndClearsItAfterFailure()
+    {
+        final StandardRetryingRequestResolver resolver = new StandardRetryingRequestResolver(RsTestSupport.token(), null);
+        final UUID id = new UUID(0, 31);
+        final IToken<?> token = new StandardToken(id);
+        final IRequest<IRetryable> request = request(new StandardToken(id));
+        final List<String> logs = new ArrayList<>();
+        final List<Integer> attempts = new ArrayList<>();
+        final var manager = RsTestSupport.manager(logs, Map.of(), (reassigned, blacklist) ->
+        {
+            assertEquals(token, reassigned);
+            attempts.add(resolver.getCurrentReassignmentAttempt());
+            resolver.onAssignedRequestBeingCancelled(null, request);
+            assertFalse(resolver.isHolding(token));
+            attempts.add(resolver.getCurrentReassignmentAttempt());
+            assertFalse(resolver.canResolveRequest(null, request));
+            assertTrue(resolver.canResolveRequest(null, request(RsTestSupport.token())));
+            throw new IllegalArgumentException("Cannot reassign");
+        });
+        resolver.updateManager(manager);
+        resolver.updateData(Map.of(token, 2), Map.of(token, 1));
+        RsFlags.overrideSmartRetry(false);
+        try
+        {
+            assertEquals(-1, resolver.getCurrentReassignmentAttempt());
+            resolver.tick();
+            assertEquals(List.of(3, 3), attempts);
+            assertEquals(List.of("Starting reassignment.", "Failed to reassign a retryable request: " + token, "Finished reassignment."), logs);
+            assertNull(resolver.getCurrentlyBeingReassignedRequest());
+            assertEquals(-1, resolver.getCurrentReassignmentAttempt());
+        }
+        finally
+        {
+            RsFlags.overrideSmartRetry(null);
+        }
+    }
+
+    @Test
+    public void onlyRetriesExpiredRequestsAndKeepsLegacyHoldRules()
+    {
+        final StandardRetryingRequestResolver resolver = new StandardRetryingRequestResolver(RsTestSupport.token(), null);
+        final IToken<?> first = RsTestSupport.token();
+        final IToken<?> later = RsTestSupport.token();
+        final List<String> logs = new ArrayList<>();
+        final List<IToken<?>> seen = new ArrayList<>();
+        resolver.updateManager(RsTestSupport.manager(logs, Map.of(), (reassigned, blacklist) ->
+        {
+            seen.add(reassigned);
+            assertTrue(resolver.canResolveRequest(null, request(reassigned)));
+            assertEquals(2, resolver.getCurrentReassignmentAttempt());
+            return resolver.getId();
+        }));
+        resolver.updateData(Map.of(first, 1, later, 1), Map.of(first, 1, later, 2));
+        RsFlags.overrideSmartRetry(false);
+        try
+        {
+            resolver.tick();
+            assertEquals(List.of(first), seen);
+            assertEquals(0, resolver.getDelays().get(first).intValue());
+            assertEquals(1, resolver.getDelays().get(later).intValue());
+            assertEquals(2, resolver.getAssignedRequests().get(first).intValue());
+            resolver.tick();
+            assertEquals(List.of(first, later), seen);
+            assertEquals(-1, resolver.getCurrentReassignmentAttempt());
+        }
+        finally
+        {
+            RsFlags.overrideSmartRetry(null);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static IRequest<IRetryable> request(final IToken<?> token)
+    {
+        return (IRequest<IRetryable>) Proxy.newProxyInstance(IRequest.class.getClassLoader(), new Class<?>[] {IRequest.class},
+          (proxy, method, args) ->
+          {
+              if (method.getName().equals("getId"))
+              {
+                  return token;
+              }
+              throw new UnsupportedOperationException(method.getName());
+          });
     }
 }

@@ -23,7 +23,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 import static com.minecolonies.api.util.constant.RSConstants.CONST_RETRYING_RESOLVER_PRIORITY;
 
@@ -45,6 +44,7 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
     private final ILocation                   location;
     private final IToken<?>                   id;
     private       IToken<?>                   current;
+    private       int                         currentAttempt = -1;
     private final HashMap<IToken<?>, Integer> delays           = new HashMap<>();
     private final HashMap<IToken<?>, Integer> assignedRequests = new HashMap<>();
 
@@ -106,7 +106,7 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
     @Override
     public int getCurrentReassignmentAttempt()
     {
-        return isReassigning() ? -1 : assignedRequests.get(getCurrentlyBeingReassignedRequest()) + 1;
+        return currentAttempt;
     }
 
     @Nullable
@@ -130,8 +130,7 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
             // Wait for anything that something in the colony can still make or gather; only the rest goes to the player.
             return !WaitDiagnosis.neverProducible(manager, requestToCheck);
         }
-        return getCurrentlyBeingReassignedRequest() == null || requestToCheck.getId() != getCurrentlyBeingReassignedRequest()
-                 || getCurrentReassignmentAttempt() < getMaximalTries();
+        return current == null || !current.equals(requestToCheck.getId()) || currentAttempt < getMaximalTries();
     }
 
     @Nullable
@@ -229,59 +228,94 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
     {
         manager.log("Starting reassignment.");
 
-        //Lets decrement all delays (not a change of the client's view: no touch)
-        getAllAssignedRequests().forEach(t -> {
-            Integer current = delays.remove(t);
-            delays.put(t, --current);
-        });
+        // Preserve the delay map's remove/reinsert order for requests that expire together.
+        for (final IToken<?> token : assignedRequests.keySet())
+        {
+            final int remaining = delays.remove(token);
+            delays.put(token, remaining - 1);
+        }
 
-        //Lets get all keys with 0 residual delay:
-        final Set<IToken<?>> retryables = delays.keySet().stream().filter(t -> delays.get(t) == 0).collect(Collectors.toSet());
-        final Set<IToken<?>> successfully = retryables.stream().filter(t -> {
-            final Set<IToken<?>> blackList = RsFlags.smartRetry() || assignedRequests.get(t) < getMaximalTries() ? ImmutableSet.of() : ImmutableSet.of(id);
-
-            Integer currentAttempt = assignedRequests.get(t);
-
-            this.setCurrent(t);
-            final IToken<?> resultingResolver;
-
-            try
+        Set<IToken<?>> due = null;
+        for (final Map.Entry<IToken<?>, Integer> entry : delays.entrySet())
+        {
+            if (entry.getValue() == 0)
             {
-                resultingResolver = manager.reassignRequest(t, blackList);
+                if (due == null)
+                {
+                    due = new HashSet<>();
+                }
+                due.add(entry.getKey());
             }
-            catch (Exception ex)
+        }
+
+        if (due != null)
+        {
+            List<IToken<?>> failed = null;
+            for (final IToken<?> token : due)
             {
-                assignedRequests.remove(t);
-                delays.remove(t);
-                touch();
-                return false;
+                if (!retry(token))
+                {
+                    if (failed == null)
+                    {
+                        failed = new ArrayList<>();
+                    }
+                    failed.add(token);
+                }
             }
-
-            this.setCurrent(null);
-
-            assignedRequests.put(t, ++currentAttempt);
-            touch();
-
-            if (resultingResolver != null && !resultingResolver.equals(getId()))
+            if (failed != null)
             {
-                assignedRequests.remove(t);
-                delays.remove(t);
-                touch();
+                for (final IToken<?> token : failed)
+                {
+                    manager.log("Failed to reassign a retryable request: " + token);
+                }
             }
-            else if (resultingResolver != null && RsFlags.smartRetry())
-            {
-                // Back here: wait twice as long before the next fallback retry (events still wake it sooner).
-                delays.put(t, backoff(currentAttempt));
-            }
-
-            return resultingResolver != null;
-        }).collect(Collectors.toSet());
-
-        retryables.stream().filter(t -> !successfully.contains(t)).forEach(t -> {
-            manager.log("Failed to reassign a retryable request: " + t);
-        });
+        }
 
         manager.log("Finished reassignment.");
+    }
+
+    private boolean retry(final IToken<?> token)
+    {
+        final int attempts = assignedRequests.get(token);
+        final Set<IToken<?>> blacklist = RsFlags.smartRetry() || attempts < getMaximalTries() ? ImmutableSet.of() : ImmutableSet.of(id);
+
+        final IToken<?> previous = current;
+        final int previousAttempt = currentAttempt;
+        setCurrent(token);
+        final IToken<?> resultingResolver;
+        try
+        {
+            resultingResolver = manager.reassignRequest(token, blacklist);
+        }
+        catch (final Exception ex)
+        {
+            assignedRequests.remove(token);
+            delays.remove(token);
+            touch();
+            return false;
+        }
+        finally
+        {
+            current = previous;
+            currentAttempt = previousAttempt;
+        }
+
+        final int attempt = attempts + 1;
+        assignedRequests.put(token, attempt);
+        touch();
+
+        if (resultingResolver != null && !resultingResolver.equals(getId()))
+        {
+            assignedRequests.remove(token);
+            delays.remove(token);
+            touch();
+        }
+        else if (resultingResolver != null && RsFlags.smartRetry())
+        {
+            // Events can still wake the request before its next fallback retry.
+            delays.put(token, backoff(attempt));
+        }
+        return resultingResolver != null;
     }
 
     @Override
@@ -293,6 +327,7 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
     @Override
     public void onSystemReset()
     {
+        setCurrent(null);
         assignedRequests.clear();
         delays.clear();
         touch();
@@ -300,7 +335,9 @@ public class StandardRetryingRequestResolver implements IRetryingRequestResolver
 
     public void setCurrent(@Nullable final IToken<?> token)
     {
-        this.current = token;
+        current = token;
+        // Reassignment cancels the old resolver first and can remove its stored count.
+        currentAttempt = token == null ? -1 : assignedRequests.getOrDefault(token, 0) + 1;
     }
 
     @Override
