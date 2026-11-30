@@ -10,6 +10,8 @@ import com.minecolonies.api.colony.requestsystem.request.IRequest;
 import com.minecolonies.api.colony.requestsystem.request.RequestState;
 import com.minecolonies.api.colony.requestsystem.request.WaitReason;
 import com.minecolonies.api.colony.requestsystem.requestable.IDeliverable;
+import com.minecolonies.api.colony.requestsystem.requestable.RequestTag;
+import com.minecolonies.api.colony.requestsystem.requestable.Stack;
 import com.minecolonies.api.colony.requestsystem.token.IToken;
 import com.minecolonies.api.crafting.ItemStorage;
 import com.minecolonies.api.util.InventoryUtils;
@@ -937,9 +939,20 @@ public final class LabourBoard
             }
             final List<Item> targets = new ArrayList<>();
             Item coveredItem = null;
+            // Standard stack requests first require the same item. Tag requests only inspect the item holder.
+            final Class<?> type = deliverable.getClass();
+            final ItemStack requested = type == Stack.class ? ((Stack) deliverable).getStack() : null;
+            final RequestTag tagRequest = type == RequestTag.class ? (RequestTag) deliverable : null;
             for (final Item item : items)
             {
-                if (deliverable.matches(new ItemStack(item)))
+                if (requested != null && item != requested.getItem())
+                {
+                    continue;
+                }
+                final boolean matches = tagRequest == null
+                  ? deliverable.matches(new ItemStack(item))
+                  : item.builtInRegistryHolder().is(tagRequest.getTag());
+                if (matches)
                 {
                     // (a good only the asking hut itself covers is not covered for its own request: a new miner's cobblestone)
                     if (!coverage.coveredFor(item, hut))

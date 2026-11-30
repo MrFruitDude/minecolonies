@@ -201,7 +201,7 @@ public final class LabourRules
         {
             BuiltInRegistries.ITEM.getTagOrEmpty(tag).forEach(holder -> {
                 final Item value = holder.value();
-                if (value != Items.AIR && !seen.contains(value) && !new ItemStack(value).is(NEVER))
+                if (value != Items.AIR && !seen.contains(value) && !value.builtInRegistryHolder().is(NEVER))
                 {
                     seen.add(value);
                     items.add(value);
