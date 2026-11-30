@@ -33,7 +33,12 @@ public class DefaultEventBus implements EventBus
         {
             return;
         }
-        Log.getLogger().debug("Sending event '{}' for type '{}'. Sending to {} handlers.", event.getEventId(), event.getClass().getSimpleName(), eventHandlers.size());
+        final var logger = Log.getLogger();
+        // Request transitions can dispatch many events in one server tick.
+        if (logger.isTraceEnabled())
+        {
+            logger.trace("Sending event '{}' for type '{}'. Sending to {} handlers.", event.getEventId(), event.getClass().getSimpleName(), eventHandlers.size());
+        }
         for (final EventHandler<? extends IModEvent> handler : eventHandlers)
         {
             try
@@ -42,7 +47,7 @@ public class DefaultEventBus implements EventBus
             }
             catch (Exception ex)
             {
-                Log.getLogger().warn("Sending event '{}' for type '{}'. Error occurred in handler:", event.getEventId(), event.getClass().getSimpleName(), ex);
+                logger.warn("Sending event '{}' for type '{}'. Error occurred in handler:", event.getEventId(), event.getClass().getSimpleName(), ex);
             }
         }
     }
