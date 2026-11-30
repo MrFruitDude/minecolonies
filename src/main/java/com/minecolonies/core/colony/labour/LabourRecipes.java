@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * The vanilla recipes labourers may use, read from the server's recipe manager: shaped and shapeless crafting recipes whose result the basic tier allows, and the
@@ -69,8 +70,9 @@ public final class LabourRecipes
         try
         {
             final var holders = level.recipeAccess().getRecipes();
-            final List<IGenericRecipe> crafting = new ArrayList<>(ModCraftingTypes.SMALL_CRAFTING.get().findRecipes(holders, level));
-            crafting.addAll(ModCraftingTypes.LARGE_CRAFTING.get().findRecipes(holders, level));
+            final Predicate<ItemStack> craftable = stack -> stack.getComponentsPatch().isEmpty() && LabourRules.craftable(stack);
+            final List<IGenericRecipe> crafting = new ArrayList<>(ModCraftingTypes.SMALL_CRAFTING.get().findRecipesForOutputs(holders, level, craftable));
+            crafting.addAll(ModCraftingTypes.LARGE_CRAFTING.get().findRecipesForOutputs(holders, level, craftable));
             for (final IGenericRecipe generic : crafting)
             {
                 final LabourPlanner.Recipe<Item> recipe = convert(generic, LabourPlanner.Kind.CRAFT);
@@ -82,7 +84,8 @@ public final class LabourRecipes
             }
             if (mode != LabourModes.SmeltMode.OFF)
             {
-                for (final IGenericRecipe generic : ModCraftingTypes.SMELTING.get().findRecipes(holders, level))
+                final Predicate<ItemStack> smeltable = stack -> stack.getComponentsPatch().isEmpty() && LabourRules.smeltable(stack, mode);
+                for (final IGenericRecipe generic : ModCraftingTypes.SMELTING.get().findRecipesForOutputs(holders, level, smeltable))
                 {
                     final LabourPlanner.Recipe<Item> recipe = convert(generic, LabourPlanner.Kind.SMELT);
                     if (recipe != null && LabourRules.smeltable(recipe.output(), mode) && !results.containsKey(recipe.id()))

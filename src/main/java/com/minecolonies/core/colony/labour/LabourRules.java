@@ -83,7 +83,11 @@ public final class LabourRules
      */
     public static boolean craftable(final Item item)
     {
-        final ItemStack stack = new ItemStack(item);
+        return craftable(new ItemStack(item));
+    }
+
+    static boolean craftable(final ItemStack stack)
+    {
         return stack.is(CRAFT_RESULTS) && !stack.is(NEVER);
     }
 
@@ -135,7 +139,11 @@ public final class LabourRules
      */
     public static boolean smeltable(final Item item, final com.minecolonies.api.colony.labour.LabourModes.SmeltMode mode)
     {
-        final ItemStack stack = new ItemStack(item);
+        return smeltable(new ItemStack(item), mode);
+    }
+
+    static boolean smeltable(final ItemStack stack, final com.minecolonies.api.colony.labour.LabourModes.SmeltMode mode)
+    {
         if (stack.is(NEVER))
         {
             return false;

@@ -65,20 +65,43 @@ public class RecipeCraftingType<C extends RecipeInput, T extends Recipe<C>> exte
     public List<IGenericRecipe> findRecipes(@NotNull final Collection<RecipeHolder<?>> recipeHolders,
                                             @NotNull final Level world)
     {
+        return collectRecipes(recipeHolders, world, null);
+    }
+
+    /**
+     * Skip projection of standard recipes whose known primary output the caller will discard.
+     * Custom recipes may compute a different result during projection. A custom crafting type
+     * may supply its own projection entirely. Both keep their normal discovery path.
+     * Callers must still filter the returned recipes.
+     */
+    public List<IGenericRecipe> findRecipesForOutputs(final Collection<RecipeHolder<?>> recipeHolders, final Level world,
+                                                       final Predicate<ItemStack> acceptsOutput)
+    {
+        if (getClass() != RecipeCraftingType.class)
+        {
+            return findRecipes(recipeHolders, world);
+        }
+        return collectRecipes(recipeHolders, world, acceptsOutput);
+    }
+
+    private List<IGenericRecipe> collectRecipes(final Collection<RecipeHolder<?>> recipeHolders, final Level world,
+                                                @Nullable final Predicate<ItemStack> acceptsOutput)
+    {
         final List<IGenericRecipe> recipes = new ArrayList<>();
         for (final RecipeHolder<?> holder : recipeHolders)
         {
             if (!holder.value().getType().equals(recipeType)) continue;
             if (predicate != null && !predicate.test(holder.value())) continue;
 
-            tryAddingVanillaRecipe(recipes, holder, world);
+            tryAddingVanillaRecipe(recipes, holder, world, acceptsOutput);
         }
         return recipes;
     }
 
     private void tryAddingVanillaRecipe(@NotNull final List<IGenericRecipe> recipes,
                                                @NotNull final RecipeHolder<?> holder,
-                                               @NotNull final Level world)
+                                               @NotNull final Level world,
+                                               @Nullable final Predicate<ItemStack> acceptsOutput)
     {
         final Recipe<?> recipe = holder.value();
         // Only recipes with usable placement metadata and a displayable
@@ -95,6 +118,7 @@ public class RecipeCraftingType<C extends RecipeInput, T extends Recipe<C>> exte
 
             final Class<?> type = recipe.getClass();
             final boolean vanilla = type == ShapedRecipe.class || type == ShapelessRecipe.class || type == SmeltingRecipe.class;
+            if (vanilla && acceptsOutput != null && !acceptsOutput.test(output)) return;
             final IGenericRecipe genericRecipe = vanilla
                     ? GenericRecipe.of(holder, world, ingredients, output)
                     : GenericRecipe.of(holder, world);
